@@ -1,0 +1,89 @@
+[
+  {
+    "type": "escape",
+    "width": 64,
+    "align": "left"
+  },
+  {
+    "type": "exitTouchbar",
+    "width": 36,
+    "bordered": false,
+    "align": "left"
+  },
+  {
+    "type": "aiAction",
+    "title": "翻译",
+    "prompt": "将以下内容精准翻译为简体中文（若已是中文则翻译为英文），只输出译文：",
+    "icon": "globe",
+    "align": "center"
+  },
+  {
+    "type": "aiAction",
+    "title": "润色",
+    "prompt": "润色以下文本，保持原意、语气自然且更简洁清晰，只输出润色后的内容：",
+    "icon": "wand.and.stars",
+    "align": "center"
+  },
+  {
+    "type": "aiAction",
+    "title": "解释代码",
+    "prompt": "用简洁易懂的中文解释以下代码的核心逻辑、输入输出及潜在风险：",
+    "icon": "chevron.left.forwardslash.chevron.right",
+    "align": "center"
+  },
+  {
+    "type": "aiAction",
+    "title": "总结",
+    "prompt": "用 3 条以内要点总结以下内容，突出关键结论与行动项：",
+    "icon": "text.alignleft",
+    "align": "center"
+  },
+  {
+    "type": "aiAction",
+    "title": "Commit Msg",
+    "prompt": "根据以下 git diff 或改动说明生成简洁的 Conventional Commits 提交信息（仅输出提交信息）：",
+    "icon": "arrow.triangle.branch",
+    "matchAppId": "^com\\.microsoft\\.VSCode$",
+    "align": "center"
+  },
+  {
+    "type": "aiAction",
+    "title": "解释报错",
+    "prompt": "分析以下报错信息，给出最可能的原因和可直接执行的修复步骤：",
+    "icon": "ladybug",
+    "matchAppId": "^com\\.microsoft\\.VSCode$",
+    "align": "center"
+  },
+  {
+    "type": "aiAction",
+    "title": "解释报错",
+    "prompt": "分析以下终端报错输出，给出根因说明与修复命令：",
+    "icon": "terminal",
+    "matchAppId": "^com\\.googlecode\\.iterm2$",
+    "align": "center"
+  },
+  {
+    "type": "aiAction",
+    "title": "解释报错",
+    "prompt": "分析以下终端报错输出，给出根因说明与修复命令：",
+    "icon": "terminal",
+    "matchAppId": "^com\\.apple\\.Terminal$",
+    "align": "center"
+  },
+  {
+    "type": "mute",
+    "width": 36,
+    "bordered": false,
+    "align": "center"
+  },
+  {
+    "type": "volume",
+    "width": 110,
+    "align": "center"
+  },
+  {
+    "type": "pilotPet",
+    "width": 90,
+    "align": "right"
+  }
+]
