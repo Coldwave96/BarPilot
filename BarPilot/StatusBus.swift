@@ -138,17 +138,17 @@ final class StatusBusStore: ObservableObject {
 
 /// Listens on a Unix domain socket for newline-delimited JSON status updates.
 final class StatusBusServer {
-    static let defaultSocketPath: String = {
-        let appSupport = NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true).first!
-        return appSupport.appending("/BarPilot/barpilot.sock")
-    }()
+    static let defaultSocketPath: String = AppPaths.statusBusSocketPath
 
     static let shared = StatusBusServer()
 
     let socketPath: String
     private let store: StatusBusStore
     private let queue = DispatchQueue(label: "com.coldwave96.BarPilot.statusbus", qos: .utility)
+    private static let queueKey = DispatchSpecificKey<ObjectIdentifier>()
     private let maxClientBufferBytes = 65_536
+    private let decoder = JSONDecoder()
+    private var readBuffer = [UInt8](repeating: 0, count: 4096)
 
     private var listenSource: DispatchSourceRead?
     private var clientSources: [Int32: DispatchSourceRead] = [:]
@@ -158,23 +158,26 @@ final class StatusBusServer {
     init(socketPath: String = StatusBusServer.defaultSocketPath, store: StatusBusStore = .shared) {
         self.socketPath = socketPath
         self.store = store
+        queue.setSpecific(key: Self.queueKey, value: ObjectIdentifier(self))
+    }
+
+    private func onQueue<T>(_ body: () -> T) -> T {
+        if DispatchQueue.getSpecific(key: Self.queueKey) == ObjectIdentifier(self) {
+            return body()
+        }
+        return queue.sync(execute: body)
     }
 
     @discardableResult
     func start() -> Bool {
-        var started = false
-        queue.sync {
-            if isRunning {
-                started = true
-                return
-            }
-            started = startLocked()
+        onQueue {
+            if isRunning { return true }
+            return startLocked()
         }
-        return started
     }
 
     func stop() {
-        queue.sync {
+        onQueue {
             stopLocked()
         }
     }
@@ -266,7 +269,7 @@ final class StatusBusServer {
         listenSource?.cancel()
         listenSource = nil
 
-        if wasRunning || FileManager.default.fileExists(atPath: socketPath) {
+        if wasRunning {
             Darwin.unlink(socketPath)
         }
     }
@@ -310,10 +313,8 @@ final class StatusBusServer {
     }
 
     private func readFromClient(_ clientFD: Int32) {
-        var buffer = [UInt8](repeating: 0, count: 4096)
-
         while true {
-            let bytesRead = Darwin.read(clientFD, &buffer, buffer.count)
+            let bytesRead = Darwin.read(clientFD, &readBuffer, readBuffer.count)
             if bytesRead > 0 {
                 var pending = clientBuffers[clientFD] ?? Data()
                 if pending.count + bytesRead > maxClientBufferBytes {
@@ -321,7 +322,7 @@ final class StatusBusServer {
                     clientSources[clientFD]?.cancel()
                     return
                 }
-                pending.append(contentsOf: buffer[..<bytesRead])
+                pending.append(contentsOf: readBuffer[..<bytesRead])
                 drainLines(from: &pending)
                 clientBuffers[clientFD] = pending
             } else if bytesRead == 0 {
@@ -362,7 +363,7 @@ final class StatusBusServer {
         guard !trimmed.isEmpty else { return }
 
         do {
-            let payload = try JSONDecoder().decode(StatusBusPayload.self, from: Data(trimmed.utf8))
+            let payload = try decoder.decode(StatusBusPayload.self, from: Data(trimmed.utf8))
             store.apply(payload)
         } catch {
             NSLog("BarPilot StatusBus: ignoring malformed JSON: \(error)")

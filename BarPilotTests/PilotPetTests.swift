@@ -11,7 +11,6 @@ final class PilotPetTests: XCTestCase {
             let interval = PilotPetRenderer.frameInterval(for: state)
             let fps = 1.0 / interval
             XCTAssertLessThanOrEqual(fps, PilotPetRenderer.maxFPS, "\(state) exceeds 12 FPS cap")
-            XCTAssertLessThanOrEqual(fps, 12.0)
 
             for (index, matrix) in frames.enumerated() {
                 XCTAssertEqual(matrix.count, PilotPetRenderer.gridHeight, "\(state) frame \(index) row count")

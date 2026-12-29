@@ -11,30 +11,21 @@ import Foundation
 class NightShiftBarItem: CustomButtonTouchBarItem {
     private let nsclient = CBBlueLightClient()
     private var timer: Timer?
-
-    private var blueLightStatus: Status {
-        var status: Status = Status()
-        nsclient.getBlueLightStatus(&status)
-        return status
-    }
+    private var lastRenderedState: Bool?
 
     private var isNightShiftEnabled: Bool {
-        return blueLightStatus.enabled.boolValue
-    }
-
-    private func setNightShift(state: Bool) {
-        nsclient.setEnabled(state)
+        var status = Status()
+        nsclient.getBlueLightStatus(&status)
+        return status.enabled.boolValue
     }
 
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "")
         isBordered = false
         setWidth(value: 28)
-        
+
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.nightShiftAction() })
-
         timer = Timer.widgetTimer(every: 1) { [weak self] in self?.refresh() }
-
         refresh()
     }
 
@@ -44,14 +35,15 @@ class NightShiftBarItem: CustomButtonTouchBarItem {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func nightShiftAction() {
-        setNightShift(state: !isNightShiftEnabled)
+    private func nightShiftAction() {
+        nsclient.setEnabled(!isNightShiftEnabled)
         refresh()
     }
 
-    @objc func refresh() {
-        image = isNightShiftEnabled
-            ? IconLibrary.image(named: "night-shift-on")
-            : IconLibrary.image(named: "night-shift-off")
+    private func refresh() {
+        let enabled = isNightShiftEnabled
+        guard enabled != lastRenderedState else { return }
+        lastRenderedState = enabled
+        image = IconLibrary.image(named: enabled ? "night-shift-on" : "night-shift-off")
     }
 }

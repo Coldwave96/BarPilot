@@ -11,6 +11,7 @@ class EjectBarItem: CustomButtonTouchBarItem {
     private let volumes: [String]
     private var isBusy = false
     private var showsFailure = false
+    private var failureResetWork: DispatchWorkItem?
     private var observers: [NSObjectProtocol] = []
 
     /// `volumes`: volume names as shown in Finder. Empty ejects every external volume.
@@ -35,6 +36,7 @@ class EjectBarItem: CustomButtonTouchBarItem {
     }
 
     deinit {
+        failureResetWork?.cancel()
         observers.forEach(NSWorkspace.shared.notificationCenter.removeObserver)
     }
 
@@ -65,11 +67,9 @@ class EjectBarItem: CustomButtonTouchBarItem {
     /// Only on the user's click in this alert, never by itself: quitting a program is the user's call. "OK" stays
     /// the default button, so Return never quits anything.
     private func reportFailure(volume: String, error: Error, ejected: [String]) {
+        failureResetWork?.cancel()
         showsFailure = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-            self?.showsFailure = false
-            self?.refresh()
-        }
+        refresh()
 
         let alert = NSAlert()
         alert.alertStyle = .warning
@@ -89,10 +89,19 @@ class EjectBarItem: CustomButtonTouchBarItem {
         NSApp.activate(ignoringOtherApps: true)
         if alert.runModal() == .alertSecondButtonReturn, let blocker = blocker {
             quitAndEject(blocker)
+        } else {
+            let reset = DispatchWorkItem { [weak self] in
+                self?.showsFailure = false
+                self?.refresh()
+            }
+            failureResetWork = reset
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4, execute: reset)
         }
     }
 
     private func quitAndEject(_ blocker: VolumeEjector.Blocker) {
+        failureResetWork?.cancel()
+        failureResetWork = nil
         showsFailure = false
         isBusy = true
         refresh()

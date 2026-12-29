@@ -61,6 +61,11 @@ final class StatusBusTests: XCTestCase {
         XCTAssertTrue(server.start())
         XCTAssertTrue(FileManager.default.fileExists(atPath: path))
 
+        // Stopping an unstarted server sharing the same path must not unlink the active socket.
+        let unstarted = StatusBusServer(socketPath: path, store: store)
+        unstarted.stop()
+        XCTAssertTrue(FileManager.default.fileExists(atPath: path))
+
         let workingExp = expectation(description: "received working")
         store.publisher
             .dropFirst()

@@ -9,98 +9,52 @@
 import AppKit
 import Foundation
 
-extension String {
-    func trim() -> String {
-        return trimmingCharacters(in: NSCharacterSet.whitespaces)
-    }
+enum AppPaths {
+    static let supportDirectoryURL: URL = FileManager.default
+        .urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        .appendingPathComponent("BarPilot", isDirectory: true)
 
-    func stripComments() -> String {
-        // ((\s|,)\/\*[\s\S]*?\*\/)|(( |, ")\/\/.*)
-        return replacingOccurrences(of: "((\\s|,)\\/\\*[\\s\\S]*?\\*\\/)|(( |, \\\")\\/\\/.*)", with: "", options: .regularExpression)
+    static let supportDirectoryPath: String = supportDirectoryURL.path
+    static let standardPresetURL: URL = supportDirectoryURL.appendingPathComponent("items.json")
+    static let standardPresetPath: String = standardPresetURL.path
+    static let statusBusSocketPath: String = supportDirectoryURL.appendingPathComponent("barpilot.sock").path
+}
+
+extension String {
+    var ifNotEmpty: String? {
+        isEmpty ? nil : self
     }
 
     var hexColor: NSColor? {
         let hex = trimmingCharacters(in: CharacterSet.alphanumerics.inverted)
-        // Scanner.scanHexInt32 is deprecated since macOS 10.15; scanInt(representation: .hexadecimal) needs macOS 15.
-        // UInt32(_:radix:) matches for valid hex colors; invalid input now yields 0 (Scanner parsed a hex prefix).
-        let int = UInt32(hex, radix: 16) ?? 0
-        let a, r, g, b: UInt32
+        guard let int = UInt32(hex, radix: 16) else { return nil }
+        let r, g, b, a: UInt32
         switch hex.count {
         case 3: // RGB (12-bit)
             (r, g, b, a) = ((int >> 8) * 17, (int >> 4 & 0xF) * 17, (int & 0xF) * 17, 255)
         case 6: // RGB (24-bit)
             (r, g, b, a) = (int >> 16, int >> 8 & 0xFF, int & 0xFF, 255)
-        case 8: // ARGB (32-bit)
+        case 8: // RGBA (32-bit)
             (r, g, b, a) = (int >> 24, int >> 16 & 0xFF, int >> 8 & 0xFF, int & 0xFF)
         default:
             return nil
         }
-        return NSColor(red: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: CGFloat(a) / 255)
+        return NSColor(srgbRed: CGFloat(r) / 255, green: CGFloat(g) / 255, blue: CGFloat(b) / 255, alpha: CGFloat(a) / 255)
     }
 }
 
 extension NSImage {
     func resize(maxSize: NSSize) -> NSImage {
-        var ratio: Float = 0.0
-        let imageWidth = Float(size.width)
-        let imageHeight = Float(size.height)
-        let maxWidth = Float(maxSize.width)
-        let maxHeight = Float(maxSize.height)
-
-        // Get ratio (landscape or portrait)
-        if imageWidth > imageHeight {
-            // Landscape
-            ratio = maxWidth / imageWidth
-        } else {
-            // Portrait
-            ratio = maxHeight / imageHeight
+        guard size.width > 0, size.height > 0, maxSize.width > 0, maxSize.height > 0 else {
+            return self
         }
-
-        // Calculate new size based on the ratio
-        let newWidth = imageWidth * ratio
-        let newHeight = imageHeight * ratio
-
-        // Create a new NSSize object with the newly calculated size
-        let newSize: NSSize = NSSize(width: Int(newWidth), height: Int(newHeight))
-
-        // Cast the NSImage to a CGImage
-        var imageRect: NSRect = NSMakeRect(0, 0, size.width, size.height)
-        let imageRef = cgImage(forProposedRect: &imageRect, context: nil, hints: nil)
-
-        // Create NSImage from the CGImage using the new size
-        let imageWithNewSize = NSImage(cgImage: imageRef!, size: newSize)
-
-        // Return the new image
-        return imageWithNewSize
-    }
-
-    func rotateByDegreess(degrees: CGFloat) -> NSImage {
-        var imageBounds = NSZeroRect; imageBounds.size = size
-        let pathBounds = NSBezierPath(rect: imageBounds)
-        var transform = NSAffineTransform()
-        transform.rotate(byDegrees: degrees)
-        pathBounds.transform(using: transform as AffineTransform)
-        let rotatedBounds: NSRect = NSMakeRect(NSZeroPoint.x, NSZeroPoint.y, size.width, size.height)
-        let rotatedImage = NSImage(size: rotatedBounds.size)
-
-        // Center the image within the rotated bounds
-        imageBounds.origin.x = NSMidX(rotatedBounds) - (NSWidth(imageBounds) / 2)
-        imageBounds.origin.y = NSMidY(rotatedBounds) - (NSHeight(imageBounds) / 2)
-
-        // Start a new transform
-        transform = NSAffineTransform()
-        // Move coordinate system to the center (since we want to rotate around the center)
-        transform.translateX(by: +(NSWidth(rotatedBounds) / 2), yBy: +(NSHeight(rotatedBounds) / 2))
-        transform.rotate(byDegrees: degrees)
-        // Move the coordinate system bak to normal
-        transform.translateX(by: -(NSWidth(rotatedBounds) / 2), yBy: -(NSHeight(rotatedBounds) / 2))
-        // Draw the original image, rotated, into the new image
-        rotatedImage.lockFocus()
-        transform.concat()
-        draw(in: imageBounds, from: NSZeroRect, operation: NSCompositingOperation.copy, fraction: 1.0)
-        rotatedImage.unlockFocus()
-
-        return rotatedImage
+        let ratio = min(maxSize.width / size.width, maxSize.height / size.height)
+        let newSize = NSSize(width: max(1, Int(size.width * ratio)), height: max(1, Int(size.height * ratio)))
+        var imageRect = NSRect(origin: .zero, size: size)
+        guard let imageRef = cgImage(forProposedRect: &imageRect, context: nil, hints: nil) else {
+            return self
+        }
+        return NSImage(cgImage: imageRef, size: newSize)
     }
 }
 
@@ -110,5 +64,25 @@ extension NSWorkspace {
     func launchApplication(bundleIdentifier: String) {
         guard let url = urlForApplication(withBundleIdentifier: bundleIdentifier) else { return }
         openApplication(at: url, configuration: NSWorkspace.OpenConfiguration(), completionHandler: nil)
+    }
+}
+
+extension Process {
+    static var userShellPath: String {
+        getenv("SHELL").map { String(cString: $0) } ?? "/bin/bash"
+    }
+
+    @discardableResult
+    static func launchExecutable(_ path: String, arguments: [String] = []) -> Bool {
+        let task = Process()
+        task.executableURL = URL(fileURLWithPath: path)
+        task.arguments = arguments
+        do {
+            try task.run()
+            return true
+        } catch {
+            NSLog("BarPilot: failed to launch %@: %@", path, error.localizedDescription)
+            return false
+        }
     }
 }

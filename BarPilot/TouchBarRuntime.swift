@@ -221,10 +221,10 @@ struct PreviewZoneWidths {
     let left, center, right: CGFloat
     let firstGap, lastGap: CGFloat
 
-    init(available: CGFloat, left: CGFloat, center: CGFloat, right: CGFloat, balanced: Bool) {
+    init(available: CGFloat, left: CGFloat, center: CGFloat, right: CGFloat) {
         let width = max(0, available)
         let gap = TouchBarMetrics.itemSpacing
-        // Both hardware layouts insert a center scroller, even when its document is empty.
+        // Hardware layout inserts a center scroller, even when its document is empty.
         firstGap = left > 0 ? min(width, gap) : 0
         lastGap = right > 0 ? min(width - firstGap, gap) : 0
         let room = width - firstGap - lastGap
@@ -234,7 +234,7 @@ struct PreviewZoneWidths {
         self.right = min(right, room - leftControl - centerControl)
         self.left = min(left, max(leftControl, room - self.right - center))
         let remaining = room - self.left - self.right
-        self.center = balanced ? remaining : min(center, remaining)
+        self.center = min(center, remaining)
     }
 }
 

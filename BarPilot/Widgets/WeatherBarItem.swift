@@ -2,161 +2,234 @@
 //  WeatherBarItem.swift
 //  BarPilot
 //
-//  Created by Daniel Apatin on 18.04.2018.
-//  Copyright © 2018 Anton Palgunov. All rights reserved.
+//  Local weather widget backed by Open-Meteo (free, no API key) by default,
+//  with optional OpenWeatherMap support when an API key is configured.
 //
 
 import Cocoa
 import CoreLocation
 
-class WeatherBarItem: CustomButtonTouchBarItem, CLLocationManagerDelegate {
-    private var request: URLSessionDataTask?
-    private let activity: NSBackgroundActivityScheduler
-    private var units: String
-    private var api_key: String
-    private var units_str = "°F"
-    private var prev_location: CLLocation!
-    private var location: CLLocation!
-    private let iconsImages = ["01d": "☀️", "01n": "☀️", "02d": "⛅️", "02n": "⛅️", "03d": "☁️", "03n": "☁️", "04d": "☁️", "04n": "☁️", "09d": "⛅️", "09n": "⛅️", "10d": "🌦", "10n": "🌦", "11d": "🌩", "11n": "🌩", "13d": "❄️", "13n": "❄️", "50d": "🌫", "50n": "🌫"]
-    private let iconsText = ["01d": "☀", "01n": "☀", "02d": "☁", "02n": "☁", "03d": "☁", "03n": "☁", "04d": "☁", "04n": "☁", "09d": "☂", "09n": "☂", "10d": "☂", "10n": "☂", "11d": "☈", "11n": "☈", "13d": "☃", "13n": "☃", "50d": "♨", "50n": "♨"]
-    private var iconsSource: Dictionary<String, String>
+/// Shared location helper for weather widgets: avoids continuous high-accuracy GPS polling and
+/// notifies when location first resolves or moves by more than 1 km.
+final class WeatherLocationTracker: NSObject, CLLocationManagerDelegate {
+    private let manager = CLLocationManager()
+    private(set) var location: CLLocation?
+    private var lastReportedLocation: CLLocation?
+    var onLocationUpdate: ((CLLocation) -> Void)?
+    var onAuthorizationDenied: (() -> Void)?
 
-    private var manager: CLLocationManager!
+    override init() {
+        super.init()
+        manager.delegate = self
+        manager.desiredAccuracy = kCLLocationAccuracyKilometer
+        manager.distanceFilter = 1000
+    }
+
+    var isAuthorizedOrPending: Bool {
+        let status = manager.authorizationStatus
+        return CLLocationManager.locationServicesEnabled() && status != .restricted && status != .denied
+    }
+
+    func start() {
+        guard isAuthorizedOrPending else {
+            onAuthorizationDenied?()
+            return
+        }
+        manager.startUpdatingLocation()
+    }
+
+    func stop() {
+        manager.stopUpdatingLocation()
+    }
+
+    deinit {
+        stop()
+    }
+
+    func locationManager(_: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
+        guard let latest = locations.last else { return }
+        location = latest
+        if let last = lastReportedLocation, latest.distance(from: last) < 1000 {
+            return
+        }
+        lastReportedLocation = latest
+        onLocationUpdate?(latest)
+    }
+
+    func locationManagerDidChangeAuthorization(_ manager: CLLocationManager) {
+        let status = manager.authorizationStatus
+        if status == .restricted || status == .denied {
+            onAuthorizationDenied?()
+        } else if let location {
+            onLocationUpdate?(location)
+        }
+    }
+
+    func locationManager(_: CLLocationManager, didFailWithError error: Error) {
+        #if DEBUG
+        print("BarPilot Weather location error: \(error.localizedDescription)")
+        #endif
+    }
+}
+
+class WeatherBarItem: CustomButtonTouchBarItem {
+    private static let emojiFallbacks: [String: String] = [
+        "weather-clear-day": "☀️",
+        "weather-clear-night": "🌙",
+        "weather-partly-cloudy": "⛅️",
+        "weather-cloudy": "☁️",
+        "weather-drizzle": "🌦",
+        "weather-rain": "🌧",
+        "weather-thunder": "⛈",
+        "weather-snow": "❄️",
+        "weather-fog": "🌫",
+    ]
+    private static let textFallbacks: [String: String] = [
+        "weather-clear-day": "☀",
+        "weather-clear-night": "☾",
+        "weather-partly-cloudy": "☁",
+        "weather-cloudy": "☁",
+        "weather-drizzle": "☂",
+        "weather-rain": "☂",
+        "weather-thunder": "☈",
+        "weather-snow": "☃",
+        "weather-fog": "♨",
+    ]
+
+    private struct OpenWeatherResponse: Decodable {
+        struct Main: Decodable { let temp: Double }
+        struct Condition: Decodable { let icon: String }
+        let main: Main?
+        let weather: [Condition]?
+    }
+
+    private struct OpenMeteoResponse: Decodable {
+        struct Current: Decodable {
+            let temperature_2m: Double
+            let weather_code: Int
+            let is_day: Int?
+        }
+        let current: Current?
+    }
+
+    private var request: URLSessionDataTask?
+    private var timer: Timer?
+    private let locationTracker = WeatherLocationTracker()
+    private let units: String
+    private let apiKey: String
+    private let unitSuffix: String
+    private let fallbackIcons: [String: String]
 
     init(identifier: NSTouchBarItem.Identifier, interval: TimeInterval, units: String, api_key: String, icon_type: String? = "text") {
-        activity = NSBackgroundActivityScheduler(identifier: "\(identifier.rawValue).updatecheck")
-        activity.interval = interval
         self.units = units
-        self.api_key = api_key.trimmingCharacters(in: .whitespacesAndNewlines)
-
-        if self.units == "metric" {
-            units_str = "°C"
+        self.apiKey = api_key.trimmingCharacters(in: .whitespacesAndNewlines)
+        switch units {
+        case "metric": unitSuffix = "°C"
+        case "imperial": unitSuffix = "°F"
+        default: unitSuffix = "K"
         }
-
-        if self.units == "imperial" {
-            units_str = "°F"
-        }
-
-        // Both modes now show the outline weather icons. "images" used to mean colour emoji and "text" plain
-        // Unicode glyphs; the mode only decides which of the two serves as fallback when an icon is missing.
-        iconsSource = icon_type == "images" ? iconsImages : iconsText
+        fallbackIcons = icon_type == "images" ? Self.emojiFallbacks : Self.textFallbacks
 
         super.init(identifier: identifier, title: "⏳")
-        if self.api_key.isEmpty {
-            title = "No API key"
-            return
-        }
         showLoadingPlaceholder()
 
-        let status = CLLocationManager().authorizationStatus
-        if status == .restricted || status == .denied {
-            print("User permission not given")
+        locationTracker.onLocationUpdate = { [weak self] _ in self?.updateWeather() }
+        locationTracker.onAuthorizationDenied = { [weak self] in self?.title = "No loc" }
+        guard locationTracker.isAuthorizedOrPending else {
+            title = "No loc"
             return
         }
 
-        if !CLLocationManager.locationServicesEnabled() {
-            print("Location services not enabled")
-            return
-        }
-
-        activity.repeats = true
-        activity.qualityOfService = .utility
-        activity.schedule { [weak self] (completion: NSBackgroundActivityScheduler.CompletionHandler) in
-            DispatchQueue.main.async { [weak self] in
-                self?.updateWeather()
-            }
-            completion(.finished)
-        }
-        updateWeather()
-
-        manager = CLLocationManager()
-        manager.delegate = self
-        manager.desiredAccuracy = kCLLocationAccuracyHundredMeters
-        manager.startUpdatingLocation()
+        timer = Timer.widgetTimer(every: max(60, interval)) { [weak self] in self?.updateWeather() }
+        locationTracker.start()
     }
 
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    @objc func updateWeather() {
-        guard !api_key.isEmpty, let location = location,
-              let url = URL(string: "https://api.openweathermap.org/data/2.5/weather?lat=\(location.coordinate.latitude)&lon=\(location.coordinate.longitude)&units=\(units)&appid=\(api_key)") else {
-            return
+    deinit {
+        request?.cancel()
+        timer?.invalidate()
+        locationTracker.stop()
+    }
+
+    private func updateWeather() {
+        guard let location = locationTracker.location else { return }
+        if apiKey.isEmpty {
+            fetchOpenMeteo(for: location.coordinate)
+        } else {
+            fetchOpenWeather(for: location.coordinate)
         }
-        let urlRequest = URLRequest(url: url)
+    }
+
+    private func fetchOpenMeteo(for coordinate: CLLocationCoordinate2D) {
+        var components = URLComponents(string: "https://api.open-meteo.com/v1/forecast")
+        let tempUnit = units == "imperial" ? "fahrenheit" : "celsius"
+        components?.queryItems = [
+            URLQueryItem(name: "latitude", value: String(coordinate.latitude)),
+            URLQueryItem(name: "longitude", value: String(coordinate.longitude)),
+            URLQueryItem(name: "current", value: "temperature_2m,weather_code,is_day"),
+            URLQueryItem(name: "temperature_unit", value: tempUnit),
+        ]
+        guard let url = components?.url else { return }
 
         request?.cancel()
-        request = URLSession.shared.dataTask(with: urlRequest) { [weak self] data, _, error in
-            guard let self else { return }
+        request = URLSession.shared.dataTask(with: URLRequest(url: url)) { [weak self] data, response, error in
+            guard let self, error == nil,
+                  let http = response as? HTTPURLResponse, (200 ..< 300).contains(http.statusCode),
+                  let data,
+                  let decoded = try? JSONDecoder().decode(OpenMeteoResponse.self, from: data),
+                  let current = decoded.current else { return }
 
-            if error == nil {
-                do {
-                    let json = try JSONSerialization.jsonObject(with: data!, options: .mutableContainers) as! [String: AnyObject]
-//                        print(json)
-                    var temperature: Int!
-                    var condition_icon = ""
-                    var condition_code: String?
+            let tempValue = self.unitSuffix == "K" ? current.temperature_2m + 273.15 : current.temperature_2m
+            let iconName = IconLibrary.weatherIcon(wmoCode: current.weather_code, isDay: (current.is_day ?? 1) != 0)
+            let formattedTemp = "\(Int(tempValue.rounded()))\(self.unitSuffix)"
 
-                    if let main = json["main"] as? [String: AnyObject] {
-                        if let temp = main["temp"] as? Double {
-                            temperature = Int(temp)
-                        }
-                    }
-
-                    if let weather = json["weather"] as? NSArray, let item = weather[0] as? NSDictionary {
-                        let icon = item["icon"] as! String
-                        if let test = self.iconsSource[icon] {
-                            condition_icon = test
-                            condition_code = icon
-                        }
-                    }
-
-                    if temperature != nil {
-                        DispatchQueue.main.async {
-                            self.setWeather(icon: condition_code, fallback: condition_icon, temperature: "\(temperature!)\(self.units_str)")
-                        }
-                    }
-                } catch let jsonError {
-                    print(jsonError.localizedDescription)
-                }
+            DispatchQueue.main.async {
+                self.setWeather(iconName: iconName, temperature: formattedTemp)
             }
         }
-
         request?.resume()
     }
 
-    /// Shows the matching outline icon, with the mode's old glyph or emoji as fallback while that icon
-    /// asset is missing.
-    func setWeather(icon: String?, fallback: String, temperature: String) {
-        if let icon = icon, let name = IconLibrary.weatherIcon(openWeatherCode: icon) {
-            attributedTitle = IconLibrary.title(icon: name, fallbackText: fallback, text: " " + temperature)
-        } else {
-            title = "\(fallback) \(temperature)"
-        }
-    }
+    private func fetchOpenWeather(for coordinate: CLLocationCoordinate2D) {
+        var components = URLComponents(string: "https://api.openweathermap.org/data/2.5/weather")
+        components?.queryItems = [
+            URLQueryItem(name: "lat", value: String(coordinate.latitude)),
+            URLQueryItem(name: "lon", value: String(coordinate.longitude)),
+            URLQueryItem(name: "units", value: units),
+            URLQueryItem(name: "appid", value: apiKey),
+        ]
+        guard let url = components?.url else { return }
 
-    func locationManager(_: CLLocationManager, didUpdateLocations locations: [CLLocation]) {
-        let lastLocation = locations.last!
-        location = lastLocation
-        if prev_location == nil {
-            updateWeather()
-        }
-        prev_location = lastLocation
-    }
-
-    func locationManager(_: CLLocationManager, didFailWithError error: Error) {
-        print(error)
-    }
-
-    func locationManager(_: CLLocationManager, didChangeAuthorization _: CLAuthorizationStatus) {
-//        print("inside didChangeAuthorization ");
-        updateWeather()
-    }
-    
-    deinit {
         request?.cancel()
-        manager?.stopUpdatingLocation()
-        activity.invalidate()
+        request = URLSession.shared.dataTask(with: URLRequest(url: url)) { [weak self] data, response, error in
+            guard let self, error == nil else { return }
+            if let http = response as? HTTPURLResponse, http.statusCode == 401 {
+                DispatchQueue.main.async { self.title = "Auth err" }
+                return
+            }
+            guard let data,
+                  let decoded = try? JSONDecoder().decode(OpenWeatherResponse.self, from: data),
+                  let temp = decoded.main?.temp else { return }
+
+            let iconName = decoded.weather?.first.flatMap { IconLibrary.weatherIcon(openWeatherCode: $0.icon) }
+            let formattedTemp = "\(Int(temp.rounded()))\(self.unitSuffix)"
+
+            DispatchQueue.main.async {
+                self.setWeather(iconName: iconName, temperature: formattedTemp)
+            }
+        }
+        request?.resume()
+    }
+
+    private func setWeather(iconName: String?, temperature: String) {
+        let fallback = iconName.flatMap { fallbackIcons[$0] } ?? ""
+        if let iconName {
+            attributedTitle = IconLibrary.title(icon: iconName, fallbackText: fallback, text: " " + temperature)
+        } else {
+            title = fallback.isEmpty ? temperature : "\(fallback) \(temperature)"
+        }
     }
 }

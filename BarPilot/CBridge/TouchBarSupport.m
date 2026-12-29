@@ -26,7 +26,9 @@
                                          subtype:NX_SUBTYPE_AUX_CONTROL_BUTTONS
                                            data1:(((NSInteger)keyCode) << 16) | (flags << 8)
                                            data2:-1];
-    CGEventPost(kCGHIDEventTap, event.CGEvent);
+    if (event.CGEvent != NULL) {
+        CGEventPost(kCGHIDEventTap, event.CGEvent);
+    }
 }
 
 + (void)HIDPostAuxKey: (UInt8)keyCode {

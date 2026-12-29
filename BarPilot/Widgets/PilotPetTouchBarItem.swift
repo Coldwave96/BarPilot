@@ -43,6 +43,7 @@ final class PilotPetView: NSView {
 
     private var snapshot: StatusBusSnapshot = .idle
     private var pomodoro = PilotPetPomodoro()
+    private var pomodoroCompletionWork: DispatchWorkItem?
     private var frameIndex = 0
     private var frameTimer: Timer?
     private var cancellables: Set<AnyCancellable> = []
@@ -234,8 +235,35 @@ final class PilotPetView: NSView {
 
         if snapshot.state == .idle {
             pomodoro.toggle()
+            schedulePomodoroCompletionIfNeeded()
             renderCurrentState()
             onPreviewChange?()
+        }
+    }
+
+    private func schedulePomodoroCompletionIfNeeded() {
+        pomodoroCompletionWork?.cancel()
+        pomodoroCompletionWork = nil
+        guard case let .running(endDate) = pomodoro.phase else { return }
+        let delay = max(0, endDate.timeIntervalSinceNow)
+        let work = DispatchWorkItem { [weak self] in
+            self?.handlePomodoroTick()
+        }
+        pomodoroCompletionWork = work
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+    }
+
+    private func handlePomodoroTick() {
+        if pomodoro.tick() {
+            pomodoroCompletionWork?.cancel()
+            pomodoroCompletionWork = nil
+            if snapshot.state == .idle {
+                store.update(state: .done, label: "DONE", app: nil, ttl: StatusBusStore.defaultDoneTTL)
+            }
+            renderCurrentState()
+            onPreviewChange?()
+        } else if snapshot.state == .idle && pomodoro.isRunning {
+            renderLabel()
         }
     }
 
@@ -281,12 +309,7 @@ final class PilotPetView: NSView {
         frameIndex = (frameIndex + 1) % max(1, count)
         spriteView.update(state: snapshot.state, frame: frameIndex)
 
-        if pomodoro.tick() {
-            store.update(state: .done, label: "DONE", app: nil, ttl: StatusBusStore.defaultDoneTTL)
-        } else if snapshot.state == .idle && pomodoro.isRunning {
-            renderLabel()
-        }
-
+        handlePomodoroTick()
         onPreviewChange?()
     }
 
@@ -318,6 +341,8 @@ final class PilotPetView: NSView {
     }
 
     deinit {
+        pomodoroCompletionWork?.cancel()
+        pomodoroCompletionWork = nil
         frameTimer?.invalidate()
         frameTimer = nil
         cancellables.removeAll()

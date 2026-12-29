@@ -139,7 +139,9 @@ extension L10n {
     private static func makeState() -> State {
         let language = AppLanguage(storedValue: defaults.string(forKey: languageDefaultsKey))
         let localization = resolveLocalization(for: language, systemLanguages: systemLanguages)
-        let bundle = resources.path(forResource: localization, ofType: "lproj").flatMap(Bundle.init(path:)) ?? resources
-        return State(language: language, localization: localization, bundle: bundle)
+        let resolvedBundle = resources.path(forResource: localization, ofType: "lproj").flatMap(Bundle.init(path:)) ?? resources
+        bundle = resolvedBundle
+        locale = Locale(identifier: localization)
+        return State(language: language, localization: localization, bundle: resolvedBundle)
     }
 }

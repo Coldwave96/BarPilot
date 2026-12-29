@@ -11,17 +11,17 @@ import AppKit
 class CustomSliderCell: NSSliderCell {
     /// Template knobs (the outline icons) are stored pre-tinted white: drawn as-is they are black and
     /// disappear on the black Touch Bar. Colour images are kept unchanged.
-    var knobImage: NSImage! {
+    var knobImage: NSImage? {
         didSet { knobImage = Self.touchBarKnob(knobImage) }
     }
 
     /// didSet does not run for assignments inside this class's own initializers, so init(knob:) calls this too.
     private static func touchBarKnob(_ image: NSImage?) -> NSImage? {
-        guard let image = image, image.isTemplate else { return image }
+        guard let image, image.isTemplate else { return image }
         return IconLibrary.tinted(image, color: .white)
     }
-    private var _currentKnobRect: NSRect!
-    private var _barRect: NSRect!
+
+    private var barRect: NSRect = .zero
 
     required init(coder aDecoder: NSCoder) {
         super.init(coder: aDecoder)
@@ -37,21 +37,16 @@ class CustomSliderCell: NSSliderCell {
     }
 
     override func drawKnob(_ knobRect: NSRect) {
-        if knobImage == nil {
+        guard let knobImage, barRect.width > 0 else {
             super.drawKnob(knobRect)
             return
         }
 
-        _currentKnobRect = knobRect
-        drawBar(inside: _barRect, flipped: true)
-
-        // A Touch Bar slider is only ~19 pt high (measured on an M1); a 24 pt icon drawn at its natural size
-        // from y+3 was cut off at the bottom. Fit the knob to the control's height and centre it vertically;
-        // the horizontal travel formula is unchanged, only it uses the drawn width.
+        // Fit the knob to the control's height and centre it vertically.
         let height = controlView?.bounds.height ?? knobRect.height
         let side = min(knobImage.size.height, max(height - 2, 1))
         let width = knobImage.size.width * side / max(knobImage.size.height, 1)
-        let x = (knobRect.origin.x * (_barRect.size.width - (width - knobRect.size.width)) / _barRect.size.width) + 1
+        let x = (knobRect.origin.x * (barRect.width - (width - knobRect.width)) / barRect.width) + 1
         let y = (height - side) / 2
 
         // Clear the track under the knob so the white icon stays readable over the bright active part.
@@ -69,31 +64,25 @@ class CustomSliderCell: NSSliderCell {
     }
 
     override func drawBar(inside aRect: NSRect, flipped _: Bool) {
-        _barRect = aRect
+        barRect = aRect
 
-        let barRadius = CGFloat(2)
-
+        let barRadius: CGFloat = 2
         var bgRect = aRect
-        bgRect.size.height = CGFloat(4)
+        bgRect.size.height = 4
 
-        // Inactive track (right of the knob) dark, active part (the value) bright, like the system sliders'
-        // filled track; it used to be the other way round.
-        let bg = NSBezierPath(roundedRect: bgRect, xRadius: barRadius, yRadius: barRadius)
         NSColor(white: 0.3, alpha: 1).setFill()
-        bg.fill()
+        NSBezierPath(roundedRect: bgRect, xRadius: barRadius, yRadius: barRadius).fill()
 
+        let range = maxValue - minValue
+        let fraction = range > 0 ? min(1, max(0, (doubleValue - minValue) / range)) : 0
         var activeRect = bgRect
-
-        activeRect.size.width = CGFloat((Double(bgRect.size.width) / (maxValue - minValue)) * doubleValue)
-        let active = NSBezierPath(roundedRect: activeRect, xRadius: barRadius, yRadius: barRadius)
+        activeRect.size.width = bgRect.width * CGFloat(fraction)
         NSColor(white: 0.85, alpha: 1).setFill()
-        active.fill()
+        NSBezierPath(roundedRect: activeRect, xRadius: barRadius, yRadius: barRadius).fill()
     }
 }
 
 class CustomSlider: NSSlider {
-    var currentValue: CGFloat = 0
-
     /// When the user last moved the slider. The widgets poll or observe the system value; applying that
     /// while a finger is on the slider made the knob jump back to a value that was already outdated.
     private var lastUserChange = Date.distantPast
@@ -116,29 +105,9 @@ class CustomSlider: NSSlider {
         floatValue = value
     }
 
-    override func setNeedsDisplay(_ invalidRect: NSRect) {
-        super.setNeedsDisplay(invalidRect)
-    }
-
-    override func awakeFromNib() {
-        super.awakeFromNib()
-        if (cell?.isKind(of: CustomSliderCell.self)) == false {
-            let cell: CustomSliderCell = CustomSliderCell()
-            self.cell = cell
-        }
-    }
-
     convenience init(knob: NSImage) {
         self.init()
         cell = CustomSliderCell(knob: knob)
-    }
-
-    required init?(coder: NSCoder) {
-        super.init(coder: coder)
-    }
-
-    override init(frame frameRect: NSRect) {
-        super.init(frame: frameRect)
     }
 
     /// An NSSlider has no intrinsic width, so on the Touch Bar a slider without a preset "width" collapsed
@@ -151,14 +120,58 @@ class CustomSlider: NSSlider {
         constraint.priority = .defaultHigh
         constraint.isActive = true
     }
+}
 
-    func knobImage() -> NSImage {
-        let cell = self.cell as! CustomSliderCell
-        return cell.knobImage
+/// Shared base class for Touch Bar slider widgets (volume, display brightness, keyboard backlight).
+/// Handles CustomSlider setup, Touch Bar width, preview notifications, and optional polling.
+class SliderTouchBarItem: NSCustomTouchBarItem, TouchBarPreviewSource {
+    let previewChanges = PreviewChanges()
+    let sliderItem: CustomSlider
+    private var pollTimer: Timer?
+
+    init(identifier: NSTouchBarItem.Identifier, image: NSImage? = nil) {
+        sliderItem = image.map(CustomSlider.init(knob:)) ?? CustomSlider()
+        super.init(identifier: identifier)
+
+        sliderItem.target = self
+        sliderItem.action = #selector(handleSliderChanged(_:))
+        sliderItem.minValue = 0.0
+        sliderItem.maxValue = 100.0
+
+        view = sliderItem
+        sliderItem.applyDefaultTouchBarWidth()
     }
 
-    func setKnobImage(image: NSImage) {
-        let cell = self.cell as! CustomSliderCell
-        cell.knobImage = image
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
+
+    deinit {
+        pollTimer?.invalidate()
+    }
+
+    /// Starts main-runloop polling with a weak capture so replaced items deallocate cleanly.
+    func startPolling(every interval: TimeInterval, action: @escaping () -> Void) {
+        pollTimer?.invalidate()
+        let timer = Timer(timeInterval: max(0.1, interval), repeats: true) { _ in action() }
+        RunLoop.main.add(timer, forMode: .common)
+        pollTimer = timer
+    }
+
+    func updateDisplayedLevel(_ normalized: Float) {
+        let before = sliderItem.floatValue
+        sliderItem.showSystemValue(normalized * 100)
+        if sliderItem.floatValue != before {
+            previewChanges.send()
+        }
+    }
+
+    @objc private func handleSliderChanged(_ sender: Any) {
+        guard let slider = sender as? NSSlider else { return }
+        previewChanges.send()
+        userDidChangeLevel(slider.floatValue / 100.0)
+    }
+
+    /// Subclasses override to apply a user-selected 0...1 level.
+    func userDidChangeLevel(_ normalized: Float) {}
 }

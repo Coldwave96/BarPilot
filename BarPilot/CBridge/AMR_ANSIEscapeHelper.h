@@ -170,21 +170,6 @@ typedef enum
 
 
 /*!
- @method        ansiEscapedStringWithAttributedString:
-
- @abstract      Returns a string containing ANSI escape sequences that corresponds
-                both in contents and formatting to a given attributed string.
-
- @param aAttributedString       An attributed string
-
- @result        A string that mimics as closely as possible
-                the formatting of the given attributed string with
-                ANSI escape sequences.
- */
-- (NSString*) ansiEscapedStringWithAttributedString:(NSAttributedString*)aAttributedString;
-
-
-/*!
  @method        escapeCodesForString:cleanString:
 
  @abstract      Returns an array of SGR codes and their locations from a
@@ -202,25 +187,6 @@ typedef enum
                 location of the code within aCleanString.)
  */
 - (NSArray*) escapeCodesForString:(NSString*)aString cleanString:(NSString**)aCleanString;
-
-
-/*!
- @method        ansiEscapedStringWithCodesAndLocations:cleanString:
-
- @abstract      Returns a string containing ANSI escape codes for formatting based
-                on a string and an array of SGR codes and their locations within
-                the given string.
-
- @param aCodesArray     An array of NSDictionary objects, each of which should have
-                        an NSNumber value for the key "code" (specifying an SGR
-                        code) and another NSNumber value for the key "location"
-                        (specifying the location of this SGR code in aCleanString.)
- @param aCleanString    The string to which to insert the ANSI escape codes
-                        described in aCodesArray.
-
- @result        A string containing ANSI escape sequences.
- */
-- (NSString*) ansiEscapedStringWithCodesAndLocations:(NSArray*)aCodesArray cleanString:(NSString*)aCleanString;
 
 
 /*!
@@ -282,45 +248,6 @@ typedef enum
  @result        The color to use for displaying the ANSI color specified by code.
  */
 - (NSColor*) colorForSGRCode:(AMR_SGRCode)code;
-
-
-/*!
- @method        AMR_SGRCodeForColor:isForegroundColor:
-
- @abstract      Returns a color SGR code that corresponds to a given color.
-
- @discussion    This method matches colors to their equivalent SGR codes
-                by going through the colors specified in the ansiColors
-                dictionary, and if ansiColors is null or if a match is
-                not found there, by comparing the given color to the
-                standard basic colors (NSColor's redColor, blueColor
-                etc.) The comparison is done simply by checking for
-                equality.
-
- @param aColor          The color to get a corresponding SGR code for
- @param aForeground     Whether you want a foreground or background color code
-
- @result        SGR code that corresponds with aColor.
- */
-- (AMR_SGRCode) AMR_SGRCodeForColor:(NSColor*)aColor isForegroundColor:(BOOL)aForeground;
-
-
-/*!
- @method        closestSGRCodeForColor:isForegroundColor:
-
- @abstract      Returns a color SGR code that represents the closest ANSI
-                color to a given color.
-
- @discussion    This method attempts to find the closest ANSI color to
-                aColor and return its SGR code.
-
- @param color          The color to get a closest color SGR code match for
- @param foreground     Whether you want a foreground or background color code
-
- @result        SGR code for the ANSI color that is closest to aColor.
- */
-- (AMR_SGRCode) closestSGRCodeForColor:(NSColor *)color isForegroundColor:(BOOL)foreground;
-
 
 
 @end

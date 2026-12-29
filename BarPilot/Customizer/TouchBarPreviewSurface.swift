@@ -93,8 +93,6 @@ final class TouchBarPreviewSurface: NSView {
     private let dragGhost = DragGhostView()
     private let zoneGuides = ZoneGuideStripView()
 
-    private(set) var currentScale: CGFloat = 1
-
     init() {
         super.init(frame: .zero)
         wantsLayer = true
@@ -114,7 +112,7 @@ final class TouchBarPreviewSurface: NSView {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     func place(in contentRect: NSRect, geometry: TouchBarGeometry, scale: CGFloat, expanded: Bool, showsZones: Bool) {
-        currentScale = max(0.25, scale)
+        let clampedScale = max(0.25, scale)
         let logicalWidth = geometry.deckWidth
         let barH = TouchBarMetrics.height
         let topPad: CGFloat = 9
@@ -122,8 +120,8 @@ final class TouchBarPreviewSurface: NSView {
         let bottomPad: CGFloat = 9 + zoneBlockHeight
         let logicalHeight = barH + topPad + bottomPad
 
-        let scaledW = logicalWidth * currentScale
-        let scaledH = logicalHeight * currentScale
+        let scaledW = logicalWidth * clampedScale
+        let scaledH = logicalHeight * clampedScale
         frame = NSRect(
             x: round(contentRect.midX - scaledW / 2),
             y: round(contentRect.midY - scaledH / 2),
@@ -139,7 +137,7 @@ final class TouchBarPreviewSurface: NSView {
         oledHousing.frame = oled.insetBy(dx: -3.5, dy: -3.5)
         oledHousing.needsDisplay = true
 
-        let physicalEsc = geometry.panelOriginX > 0
+        let physicalEsc = geometry.hasPhysicalEscape
         escape.region = physicalEsc ? .physicalEscape : .escape
         escape.frame = physicalEsc
             ? geometry.escape.offsetBy(dx: 0, dy: barY).insetBy(dx: 0, dy: -2)
@@ -199,14 +197,16 @@ final class TouchBarPreviewSurface: NSView {
             return
         }
 
+        var visiblePocketWidth: CGFloat = 0
         if let slot = landingSlot, !slot.isEmpty {
             let clampedMinX = max(0, slot.minX)
             let clampedMaxX = min(application.frame.width, slot.maxX)
-            if clampedMaxX - clampedMinX >= 8 {
+            visiblePocketWidth = max(0, clampedMaxX - clampedMinX)
+            if visiblePocketWidth >= 8 {
                 let projected = NSRect(
                     x: application.frame.minX + clampedMinX,
                     y: application.frame.minY,
-                    width: clampedMaxX - clampedMinX,
+                    width: visiblePocketWidth,
                     height: TouchBarMetrics.height
                 )
                 emptyZoneDrop.frame = projected
@@ -224,7 +224,7 @@ final class TouchBarPreviewSurface: NSView {
         }
 
         // Show crisp vertical indicator only when no spacious landing pocket is visible (e.g. tight overflow).
-        if target.isNoOp || (landingSlot != nil && (landingSlot?.width ?? 0) >= 16) {
+        if target.isNoOp || visiblePocketWidth >= 16 {
             dropIndicator.isHidden = true
         } else {
             let x = application.frame.minX + target.indicatorX
@@ -250,6 +250,16 @@ final class TouchBarPreviewSurface: NSView {
     }
 }
 
+private extension PresetAlign {
+    var guideColor: NSColor {
+        switch self {
+        case .left: return NSColor(calibratedRed: 0.35, green: 0.74, blue: 0.98, alpha: 1)
+        case .center: return NSColor(calibratedRed: 0.75, green: 0.52, blue: 0.99, alpha: 1)
+        case .right: return NSColor(calibratedRed: 0.28, green: 0.83, blue: 0.62, alpha: 1)
+        }
+    }
+}
+
 private final class EmptyZoneDropView: NSView {
     var align: PresetAlign = .center
     var showsTitle = true
@@ -265,11 +275,7 @@ private final class EmptyZoneDropView: NSView {
         } else if isSubtle {
             color = NSColor(calibratedWhite: 0.72, alpha: 1)
         } else {
-            switch align {
-            case .left: color = NSColor(calibratedRed: 0.35, green: 0.74, blue: 0.98, alpha: 1)
-            case .center: color = NSColor(calibratedRed: 0.75, green: 0.52, blue: 0.99, alpha: 1)
-            case .right: color = NSColor(calibratedRed: 0.28, green: 0.83, blue: 0.62, alpha: 1)
-            }
+            color = align.guideColor
         }
         let rect = bounds.insetBy(dx: 1, dy: 1.5)
         guard rect.width > 4, rect.height > 4 else { return }
@@ -488,12 +494,7 @@ private final class ZoneGuideStripView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         for spec in specs where spec.rect.width >= 6 {
-            let color: NSColor
-            switch spec.align {
-            case .left: color = NSColor(calibratedRed: 0.35, green: 0.74, blue: 0.98, alpha: 1)
-            case .center: color = NSColor(calibratedRed: 0.75, green: 0.52, blue: 0.99, alpha: 1)
-            case .right: color = NSColor(calibratedRed: 0.28, green: 0.83, blue: 0.62, alpha: 1)
-            }
+            let color = spec.align.guideColor
             let x = max(0, spec.rect.minX)
             let w = min(bounds.width - x, spec.rect.width)
             guard w >= 4 else { continue }

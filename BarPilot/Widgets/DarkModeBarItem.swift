@@ -1,61 +1,57 @@
+import AppKit
 import Foundation
 
-class DarkModeBarItem: CustomButtonTouchBarItem, Widget {
-    static var name: String = "darkmode"
-    static var identifier: String = "com.coldwave96.BarPilot.darkmode"
-
-    private var timer: Timer?
+class DarkModeBarItem: CustomButtonTouchBarItem {
+    private var themeObserver: NSObjectProtocol?
+    private var lastRenderedState: Bool?
 
     init(identifier: NSTouchBarItem.Identifier) {
         super.init(identifier: identifier, title: "")
         isBordered = false
         setWidth(value: 24)
 
-        actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.DarkModeToggle() })
+        actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.toggleDarkMode() })
 
-        timer = Timer.widgetTimer(every: 3) { [weak self] in self?.refresh() }
+        themeObserver = DistributedNotificationCenter.default().addObserver(
+            forName: Notification.Name("AppleInterfaceThemeChangedNotification"),
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            self?.refresh()
+        }
 
         refresh()
     }
 
-    deinit { timer?.invalidate() }
+    deinit {
+        if let themeObserver {
+            DistributedNotificationCenter.default().removeObserver(themeObserver)
+        }
+    }
 
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func DarkModeToggle() {
-        DarkMode.isEnabled = !DarkMode.isEnabled
-        refresh()
-    }
-
-    @objc func refresh() {
-        image = DarkMode.isEnabled
-            ? IconLibrary.image(named: "dark-mode-on")
-            : IconLibrary.image(named: "dark-mode-off")
-    }
-}
-
-
-struct DarkMode {
-    private static let prefix = "tell application \"System Events\" to tell appearance preferences to"
-
-    static var isEnabled: Bool {
-        get {
-            return UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
-        }
-        set {
-            toggle(force: newValue)
+    private func toggleDarkMode() {
+        let next = !Self.isDarkModeEnabled
+        DispatchQueue.appleScriptQueue.async { [weak self] in
+            let script = "tell application \"System Events\" to tell appearance preferences to set dark mode to \(next)"
+            _ = NSAppleScript(source: script)?.executeAndReturnError(nil)
+            DispatchQueue.main.async {
+                self?.refresh()
+            }
         }
     }
 
-    static func toggle(force: Bool? = nil) {
-        let value = force.map(String.init) ?? "not dark mode"
-        _ = runAppleScript("\(prefix) set dark mode to \(value)")
+    private static var isDarkModeEnabled: Bool {
+        UserDefaults.standard.string(forKey: "AppleInterfaceStyle") == "Dark"
+    }
+
+    private func refresh() {
+        let enabled = Self.isDarkModeEnabled
+        guard enabled != lastRenderedState else { return }
+        lastRenderedState = enabled
+        image = IconLibrary.image(named: enabled ? "dark-mode-on" : "dark-mode-off")
     }
 }
-
-func runAppleScript(_ source: String) -> String? {
-    return NSAppleScript(source: source)?.executeAndReturnError(nil).stringValue
-}
-

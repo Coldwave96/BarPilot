@@ -1,61 +1,30 @@
 import AppKit
-import AVFoundation
-import Cocoa
-import CoreAudio
+import IOKit
 
-class BrightnessViewController: NSCustomTouchBarItem, TouchBarPreviewSource {
-    let previewChanges = PreviewChanges()
-    private(set) var sliderItem: CustomSlider!
-    private var timer: Timer?
-
+class BrightnessViewController: SliderTouchBarItem {
     init(identifier: NSTouchBarItem.Identifier, refreshInterval: Double, image: NSImage? = nil) {
-        super.init(identifier: identifier)
-
-        if image == nil {
-            sliderItem = CustomSlider()
-        } else {
-            sliderItem = CustomSlider(knob: image!)
-        }
-        sliderItem.target = self
-        sliderItem.action = #selector(BrightnessViewController.sliderValueChanged(_:))
-        sliderItem.minValue = 0.0
-        sliderItem.maxValue = 100.0
+        super.init(identifier: identifier, image: image)
         sliderItem.floatValue = getBrightness() * 100
-
-        view = sliderItem
-        sliderItem.applyDefaultTouchBarWidth()
-
-        // Weak capture: a target/selector timer retains the item, so every replaced item kept polling forever.
-        timer = Timer.widgetTimer(every: refreshInterval, mode: .common) { [weak self] in self?.updateBrightnessSlider() }
+        startPolling(every: refreshInterval) { [weak self] in
+            self?.updateBrightnessSlider()
+        }
     }
 
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    deinit {
-        timer?.invalidate()
-        sliderItem.unbind(NSBindingName.value)
+    override func userDidChangeLevel(_ normalized: Float) {
+        setBrightness(level: normalized)
     }
 
-    func updateBrightnessSlider() {
-        let before = sliderItem.floatValue
-        sliderItem.showSystemValue(getBrightness() * 100)
-        if sliderItem.floatValue != before { previewChanges.send() }
-    }
-
-    @objc func sliderValueChanged(_ sender: Any) {
-        if let sliderItem = sender as? NSSlider {
-            previewChanges.send()
-            setBrightness(level: Float32(sliderItem.intValue) / 100.0)
-        }
+    private func updateBrightnessSlider() {
+        updateDisplayedLevel(getBrightness())
     }
 
     // Apple Silicon has no IODisplayConnect service, and CoreDisplay's user-brightness calls do not reliably
-    // drive the built-in panel. The private DisplayServices framework does: measured on a MacBookPro17,1
-    // (M1 2020): DisplayServicesSetBrightness(builtin, 0.95) -> Get returns 0.95, rc == 0.
-    // It is loaded with dlopen/dlsym instead of being linked, so the app still launches if a future macOS
-    // drops the framework; CoreDisplay / IODisplayConnect remain as fallbacks (Intel Macs).
+    // drive the built-in panel. DisplayServices is loaded with dlopen/dlsym so the app still launches if a
+    // future macOS drops the framework; CoreDisplay / IODisplayConnect remain as fallbacks (Intel Macs).
     private typealias DSGetBrightness = @convention(c) (CGDirectDisplayID, UnsafeMutablePointer<Float>) -> Int32
     private typealias DSSetBrightness = @convention(c) (CGDirectDisplayID, Float) -> Int32
 
@@ -67,7 +36,6 @@ class BrightnessViewController: NSCustomTouchBarItem, TouchBarPreviewSource {
     }()
 
     // Prefer the built-in display (the Touch Bar belongs to the internal panel), else the main display.
-    // The previous code passed 0, which is not a valid CGDirectDisplayID.
     private var targetDisplay: CGDirectDisplayID {
         var count: UInt32 = 0
         var ids = [CGDirectDisplayID](repeating: 0, count: 16)
@@ -85,7 +53,7 @@ class BrightnessViewController: NSCustomTouchBarItem, TouchBarPreviewSource {
             if ds.get(display, &level) == 0 { return level }
         }
         let level = Float32(CoreDisplay_Display_GetUserBrightness(Int32(bitPattern: display)))
-        if level > 0 { return level }
+        if level >= 0 && level <= 1 { return level }
         // Last resort for Intel Macs that expose IODisplayConnect.
         var ioLevel: Float32 = 0.5
         let service = IOServiceGetMatchingService(kIOMainPortDefault, IOServiceMatching("IODisplayConnect"))

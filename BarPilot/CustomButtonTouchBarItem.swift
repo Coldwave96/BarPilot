@@ -33,9 +33,9 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
     
     var actions: [ItemAction] = [] {
         didSet {
-            multiClick.isDoubleClickEnabled = actions.filter({ $0.trigger == .doubleTap }).count > 0
-            multiClick.isTripleClickEnabled = actions.filter({ $0.trigger == .tripleTap }).count > 0
-            longClick.isEnabled = actions.filter({ $0.trigger == .longTap }).count > 0
+            multiClick.isDoubleClickEnabled = actions.contains { $0.trigger == .doubleTap }
+            multiClick.isTripleClickEnabled = actions.contains { $0.trigger == .tripleTap }
+            longClick.isEnabled = actions.contains { $0.trigger == .longTap }
         }
     }
     var finishViewConfiguration: ()->() = {}
@@ -76,15 +76,17 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
 
     var isBordered: Bool = true {
         didSet {
+            guard oldValue != isBordered else { return }
             reinstallButton()
-            if oldValue != isBordered { previewChanges.send() }
+            previewChanges.send()
         }
     }
 
     var backgroundColor: NSColor? {
         didSet {
+            guard oldValue != backgroundColor else { return }
             reinstallButton()
-            if oldValue != backgroundColor { previewChanges.send() }
+            previewChanges.send()
         }
     }
 
@@ -116,6 +118,7 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
 
     var image: NSImage? {
         didSet {
+            guard oldValue !== image else { return }
             // Borderless (.inline) buttons draw template images grey and bordered ones white, and
             // contentTintColor does not change that on the Touch Bar (checked on an M1). Pre-tinting keeps
             // the outline icons white everywhere, e.g. on the borderless DnD / Dark Mode / Night Shift items.
@@ -132,8 +135,8 @@ class CustomButtonTouchBarItem: NSCustomTouchBarItem, NSGestureRecognizerDelegat
         button.imagePosition = title.length > 0 ? .imageLeading : .imageOnly
         button.image = image
         view = button
-        view.addGestureRecognizer(longClick)
-        view.addGestureRecognizer(multiClick)
+        if !view.gestureRecognizers.contains(longClick) { view.addGestureRecognizer(longClick) }
+        if !view.gestureRecognizers.contains(multiClick) { view.addGestureRecognizer(multiClick) }
         finishViewConfiguration()
     }
 
@@ -287,26 +290,28 @@ final class MultiClickGestureRecognizer: NSClickGestureRecognizer {
     override func touchesEnded(with event: NSEvent) {
         HapticFeedback.instance.tap(type: .back)
         super.touchesEnded(with: event)
-        _clickCount += 1
-        
-        var delayThreshold: TimeInterval // fine tune this as needed
-        
+
         guard isDoubleClickEnabled || isTripleClickEnabled else {
             _ = target?.perform(_action)
             return
         }
-        
-        if (isTripleClickEnabled) {
-            delayThreshold = 0.4
-            perform(#selector(_resetAndPerformActionIfNecessary), with: nil, afterDelay: delayThreshold)
-            if _clickCount == 3 {
+
+        NSObject.cancelPreviousPerformRequests(withTarget: self, selector: #selector(_resetAndPerformActionIfNecessary), object: nil)
+        _clickCount += 1
+
+        if isTripleClickEnabled {
+            if _clickCount >= 3 {
+                _clickCount = 0
                 _ = target?.perform(_tripleAction)
+            } else {
+                perform(#selector(_resetAndPerformActionIfNecessary), with: nil, afterDelay: 0.4)
             }
         } else {
-            delayThreshold = 0.3
-            perform(#selector(_resetAndPerformActionIfNecessary), with: nil, afterDelay: delayThreshold)
-            if _clickCount == 2 {
+            if _clickCount >= 2 {
+                _clickCount = 0
                 _ = target?.perform(_doubleAction)
+            } else {
+                perform(#selector(_resetAndPerformActionIfNecessary), with: nil, afterDelay: 0.3)
             }
         }
     }
@@ -377,10 +382,11 @@ extension IconLibrary {
     /// Icon followed by `text` in the standard Touch Bar text style; `fallbackText` stands in for the icon
     /// while its asset is missing (the previous emoji).
     static func title(icon name: String, fallbackText: String, text: String = "") -> NSAttributedString {
-        let styled = (fallbackText + text).defaultTouchbarAttributedString
-        let attributes = styled.attributes(at: 0, effectiveRange: nil)
+        let attributes = String.defaultTouchBarAttributes
         guard let font = attributes[.font] as? NSFont,
-            let inline = inlineIcon(name, color: .white, font: font) else { return styled }
+              let inline = inlineIcon(name, color: .white, font: font) else {
+            return (fallbackText + text).defaultTouchbarAttributedString
+        }
         let result = NSMutableAttributedString(attributedString: inline)
         result.addAttributes(attributes, range: NSRange(location: 0, length: result.length))
         result.append(NSAttributedString(string: text, attributes: attributes))
@@ -407,12 +413,20 @@ extension CustomButtonTouchBarItem {
 }
 
 extension String {
-    var defaultTouchbarAttributedString: NSAttributedString {
+    static let defaultTouchBarAttributes: [NSAttributedString.Key: Any] = {
         let paragraph = NSMutableParagraphStyle()
         paragraph.alignment = .center
         paragraph.lineBreakMode = .byTruncatingTail
-        return NSAttributedString(string: self, attributes: [.foregroundColor: NSColor.white,
-            .font: NSFont.systemFont(ofSize: 15), .baselineOffset: 1, .paragraphStyle: paragraph])
+        return [
+            .foregroundColor: NSColor.white,
+            .font: NSFont.systemFont(ofSize: 15),
+            .baselineOffset: 1,
+            .paragraphStyle: paragraph,
+        ]
+    }()
+
+    var defaultTouchbarAttributedString: NSAttributedString {
+        NSAttributedString(string: self, attributes: Self.defaultTouchBarAttributes)
     }
 }
 

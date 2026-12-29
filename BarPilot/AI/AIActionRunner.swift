@@ -28,6 +28,7 @@ final class AIActionRunner {
     private let streamChat: StreamHandler
 
     private var activeRequest: AICancellable?
+    private var activeRequestID: UInt64 = 0
 
     init(
         store: StatusBusStore = .shared,
@@ -59,6 +60,7 @@ final class AIActionRunner {
     func run(title: String, prompt: String, iconName: String?) {
         // 1. Check sensitive app BEFORE reading the clipboard.
         if let blocked = frontmostBlockedApp() {
+            cancelActiveRequest()
             let format = NSLocalizedString("Blocked in %@", bundle: L10n.bundle, comment: "AI sensitive app guard")
             let noticeTitle = String(format: format, blocked)
             let message = NSLocalizedString("Sensitive app is active — clipboard was not read.", bundle: L10n.bundle, comment: "AI sensitive app guard")
@@ -69,6 +71,7 @@ final class AIActionRunner {
         // 2. Read plain text from clipboard.
         guard let rawText = readClipboard(),
               !rawText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            cancelActiveRequest()
             let message = NSLocalizedString("Clipboard is empty.", bundle: L10n.bundle, comment: "AI action notice")
             panel.showNotice(title: title, message: message, iconName: iconName ?? "doc.on.clipboard", autoDismissAfter: 2.5)
             return
@@ -77,6 +80,7 @@ final class AIActionRunner {
         // 3. Load API key exclusively from macOS Keychain.
         guard let apiKey = loadAPIKey(),
               !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            cancelActiveRequest()
             store.update(state: .error, label: "No API Key", app: nil, ttl: 4)
             let message = NSLocalizedString("API key is not configured in Keychain.", bundle: L10n.bundle, comment: "AI action notice")
             panel.showNotice(title: title, message: message, iconName: "key.slash", autoDismissAfter: 3.5)
@@ -84,6 +88,8 @@ final class AIActionRunner {
         }
 
         cancelActiveRequest()
+        activeRequestID &+= 1
+        let requestID = activeRequestID
 
         let config = loadConfig()
         store.update(state: .working, label: title, app: nil, ttl: 120)
@@ -97,10 +103,11 @@ final class AIActionRunner {
             prompt,
             rawText,
             { [weak self] delta in
-                self?.panel.appendDelta(delta)
+                guard let self, self.activeRequestID == requestID else { return }
+                self.panel.appendDelta(delta)
             },
             { [weak self] result in
-                guard let self else { return }
+                guard let self, self.activeRequestID == requestID else { return }
                 self.activeRequest = nil
                 switch result {
                 case .success:
@@ -117,6 +124,7 @@ final class AIActionRunner {
     }
 
     func cancelActiveRequest() {
+        activeRequestID &+= 1
         let request = activeRequest
         activeRequest = nil
         request?.cancel()

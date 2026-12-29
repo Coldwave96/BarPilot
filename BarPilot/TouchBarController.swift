@@ -9,13 +9,8 @@
 import Cocoa
 import Combine
 
-struct ExactItem {
-    let identifier: NSTouchBarItem.Identifier
-    let presetItem: BarItemDefinition
-}
-
-let appSupportDirectory = NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true).first!.appending("/BarPilot")
-let standardConfigPath = appSupportDirectory.appending("/items.json")
+let appSupportDirectory = AppPaths.supportDirectoryPath
+let standardConfigPath = AppPaths.standardPresetPath
 
 extension ItemType {
     var identifierBase: String {
@@ -32,10 +27,6 @@ extension ItemType {
             return "com.coldwave96.BarPilot.battery."
         case .cpu(refreshInterval: _):
             return "com.coldwave96.BarPilot.cpu."
-        case .codexToday(refreshInterval: _):
-            return "com.coldwave96.BarPilot.codexToday."
-        case .codexQuota(refreshInterval: _):
-            return "com.coldwave96.BarPilot.codexQuota."
         case .pilotPet:
             return "com.coldwave96.BarPilot.pilotPet."
         case .aiAction(title: _, prompt: _, icon: _):
@@ -50,8 +41,6 @@ extension ItemType {
             return "com.coldwave96.BarPilot.keyboardBrightness"
         case .weather(interval: _, units: _, api_key: _, icon_type: _):
             return "com.coldwave96.BarPilot.weather"
-        case .yandexWeather(interval: _):
-            return "com.coldwave96.BarPilot.yandexWeather"
         case .currency(interval: _, from: _, to: _, full: _):
             return "com.coldwave96.BarPilot.currency"
         case .inputsource:
@@ -64,12 +53,12 @@ extension ItemType {
             return "com.coldwave96.BarPilot.nightShift."
         case .dnd:
             return "com.coldwave96.BarPilot.dnd."
-        case .pomodoro(interval: _):
-            return PomodoroBarItem.identifier
-        case .network(flip: _):
-            return NetworkBarItem.identifier
+        case .pomodoro:
+            return "com.coldwave96.BarPilot.pomodoro."
+        case .network:
+            return "com.coldwave96.BarPilot.network."
         case .darkMode:
-            return DarkModeBarItem.identifier
+            return "com.coldwave96.BarPilot.darkmode."
         case .sidecar(deviceName: _):
             return "com.coldwave96.BarPilot.sidecar."
         case .eject(volumes: _):
@@ -114,6 +103,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     var basicView: BasicView?
     var swipeItems: [SwipeItem] = []
     private var isTouchBarPresented = false
+    private var matchAppRegexCache: [String: NSRegularExpression] = [:]
 
     var blacklistAppIdentifiers: [String] = []
     var frontmostApplicationIdentifier: String? {
@@ -130,7 +120,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         SupportedTypesHolder.sharedInstance.register(typename: "close") { [weak self] _ in
             makeIconButton("close",
                            action: Action(trigger: .singleTap, value: .custom(closure: {
-                               guard let `self` = self else { return }
+                               guard let self else { return }
                                self.reloadPreset(path: self.lastPresetPath)
                            })),
                            parameters: [.width: .width(30)])
@@ -147,7 +137,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
 
     func createAndUpdatePreset(newJsonItems: [BarItemDefinition]) {
         if let oldBar = self.touchBar {
-            minimizeSystemModal(oldBar)
+            NSTouchBar.minimizeSystemModalTouchBar(oldBar)
             isTouchBarPresented = false
         }
         touchBar = NSTouchBar()
@@ -155,6 +145,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         basicView = nil
         items.removeAll()
         swipeItems.removeAll()
+        matchAppRegexCache.removeAll()
         jsonItems = newJsonItems
         itemDefinitions = [:]
         sourceIdentifiers.removeAll()
@@ -214,22 +205,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             items[identifier]
         })
 
-        let usesBalancedLayout = centerIdentifiers.contains { identifier in
-            guard let definition = itemDefinitions[identifier] else { return false }
-            if case .codexToday = definition.type { return true }
-            return false
-        }
-        if usesBalancedLayout {
-            basicView = BasicView(
-                identifier: basicViewIdentifier,
-                leftItems: leftItems,
-                centerItem: scrollArea,
-                rightItems: rightItems,
-                swipeItems: swipeItems
-            )
-        } else {
-            basicView = BasicView(identifier: basicViewIdentifier, items: leftItems + [scrollArea] + rightItems, swipeItems: swipeItems)
-        }
+        basicView = BasicView(identifier: basicViewIdentifier, items: leftItems + [scrollArea] + rightItems, swipeItems: swipeItems)
         basicView?.legacyGesturesEnabled = AppSettings.multitouchGestures
         return true
     }
@@ -239,7 +215,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     func updateActiveApp() {
-        if frontmostApplicationIdentifier != nil && blacklistAppIdentifiers.firstIndex(of: frontmostApplicationIdentifier!) != nil {
+        if let frontApp = frontmostApplicationIdentifier, blacklistAppIdentifiers.contains(frontApp) {
             if isTouchBarPresented {
                 dismissTouchBar()
             }
@@ -316,24 +292,23 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     func loadItemDefinitions(jsonItems: [BarItemDefinition]) {
-        let dateFormatter = DateFormatter()
-        dateFormatter.dateFormat = "HH-mm-ss"
-        let time = dateFormatter.string(from: Date())
         for item in jsonItems {
-            let identifierString = item.type.identifierBase.appending(time + "--" + UUID().uuidString)
-            let identifier = NSTouchBarItem.Identifier(identifierString)
+            let identifier = NSTouchBarItem.Identifier(item.type.identifierBase + UUID().uuidString)
             sourceIdentifiers.append(identifier)
             itemDefinitions[identifier] = item
-            if item.align == .left {
-                leftIdentifiers.append(identifier)
-            }
-            if item.align == .right {
-                rightIdentifiers.append(identifier)
-            }
-            if item.align == .center {
-                centerIdentifiers.append(identifier)
+            switch item.align {
+            case .left: leftIdentifiers.append(identifier)
+            case .right: rightIdentifiers.append(identifier)
+            case .center: centerIdentifiers.append(identifier)
             }
         }
+    }
+
+    private func cachedMatchRegex(for pattern: String) -> NSRegularExpression? {
+        if let cached = matchAppRegexCache[pattern] { return cached }
+        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
+        matchAppRegexCache[pattern] = regex
+        return regex
     }
 
     func createItems() {
@@ -345,17 +320,15 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         for (index, identifier) in sourceIdentifiers.enumerated() {
             guard let definition = itemDefinitions[identifier] else { continue }
             var show = true
-            
-            if let frontApp = frontmostApplicationIdentifier {
-                if case let .matchAppId(regexString)? = definition.additionalParameters[.matchAppId] {
-                    let regex = try? NSRegularExpression(pattern: regexString)
-                    let range = NSRange(frontApp.startIndex..., in: frontApp)
-                    if regex?.firstMatch(in: frontApp, range: range) == nil {
-                        show = false
-                    }
+
+            if let frontApp = frontmostApplicationIdentifier,
+               case let .matchAppId(regexString)? = definition.additionalParameters[.matchAppId] {
+                let range = NSRange(frontApp.startIndex..., in: frontApp)
+                if cachedMatchRegex(for: regexString)?.firstMatch(in: frontApp, range: range) == nil {
+                    show = false
                 }
             }
-            
+
             if show {
                 if let previousItem = previousItems[identifier] {
                     nextItems[identifier] = previousItem
@@ -369,8 +342,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
 
                 let item = createItem(forIdentifier: identifier, definition: definition)
                 (item as? GroupBarItem)?.sourcePath = [index]
-                if item is SwipeItem {
-                    nextSwipeItems.append(item as! SwipeItem)
+                if let swipeItem = item as? SwipeItem {
+                    nextSwipeItems.append(swipeItem)
                 } else {
                     nextItems[identifier] = item
                 }
@@ -396,9 +369,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
 
     @objc private func presentTouchBar() {
         if AppSettings.showControlStripState {
-            presentSystemModal(touchBar, systemTrayItemIdentifier: .controlStripItem)
+            NSTouchBar.presentSystemModalTouchBar(touchBar, systemTrayItemIdentifier: .controlStripItem)
         } else {
-            presentSystemModal(touchBar, placement: 1, systemTrayItemIdentifier: .controlStripItem)
+            NSTouchBar.presentSystemModalTouchBar(touchBar, placement: 1, systemTrayItemIdentifier: .controlStripItem)
         }
         isTouchBarPresented = true
         updateControlStripPresence()
@@ -429,7 +402,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     @objc private func dismissTouchBar() {
         // When every item is filtered out by matchAppId, items is empty but
         // the previously presented BarPilot bar must still be dismissed.
-        minimizeSystemModal(touchBar)
+        NSTouchBar.minimizeSystemModalTouchBar(touchBar)
         isTouchBarPresented = false
         if !presentedGroups.isEmpty {
             releasePresentedGroup()
@@ -479,10 +452,6 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = BatteryBarItem(identifier: identifier)
         case let .cpu(refreshInterval: refreshInterval):
             barItem = CPUBarItem(identifier: identifier, refreshInterval: refreshInterval)
-        case let .codexToday(refreshInterval: refreshInterval):
-            barItem = CodexTodayBarItem(identifier: identifier, refreshInterval: refreshInterval)
-        case let .codexQuota(refreshInterval: refreshInterval):
-            barItem = CodexQuotaBarItem(identifier: identifier, refreshInterval: refreshInterval)
         case .pilotPet:
             barItem = PilotPetTouchBarItem(identifier: identifier)
         case let .aiAction(title: title, prompt: prompt, icon: icon):
@@ -498,27 +467,13 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
                 barItem = AppScrubberTouchBarItem(identifier: identifier, autoResize: autoResize)
             }
         case .volume:
-            if case let .image(source)? = item.additionalParameters[.image] {
-                barItem = VolumeViewController(identifier: identifier, image: source.image)
-            } else {
-                barItem = VolumeViewController(identifier: identifier, image: IconLibrary.image(named: "volume-up"))
-            }
+            barItem = VolumeViewController(identifier: identifier, image: resolvedSliderImage(for: item, defaultIcon: "volume-up"))
         case let .brightness(refreshInterval: interval):
-            if case let .image(source)? = item.additionalParameters[.image] {
-                barItem = BrightnessViewController(identifier: identifier, refreshInterval: interval, image: source.image)
-            } else {
-                barItem = BrightnessViewController(identifier: identifier, refreshInterval: interval, image: IconLibrary.image(named: "brightness-up"))
-            }
+            barItem = BrightnessViewController(identifier: identifier, refreshInterval: interval, image: resolvedSliderImage(for: item, defaultIcon: "brightness-up"))
         case let .keyboardBrightness(refreshInterval: interval):
-            if case let .image(source)? = item.additionalParameters[.image] {
-                barItem = KeyboardBrightnessViewController(identifier: identifier, refreshInterval: interval, image: source.image)
-            } else {
-                barItem = KeyboardBrightnessViewController(identifier: identifier, refreshInterval: interval, image: IconLibrary.image(named: "keyboard-light-up"))
-            }
+            barItem = KeyboardBrightnessViewController(identifier: identifier, refreshInterval: interval, image: resolvedSliderImage(for: item, defaultIcon: "keyboard-light-up"))
         case let .weather(interval: interval, units: units, api_key: api_key, icon_type: icon_type):
             barItem = WeatherBarItem(identifier: identifier, interval: interval, units: units, api_key: api_key, icon_type: icon_type)
-        case let .yandexWeather(interval: interval):
-            barItem = YandexWeatherBarItem(identifier: identifier, interval: interval)
         case let .currency(interval: interval, from: from, to: to, full: full):
             barItem = CurrencyBarItem(identifier: identifier, interval: interval, from: from, to: to, full: full)
         case .inputsource:
@@ -553,16 +508,15 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             barItem = UpNextScrubberTouchBarItem(identifier: identifier, interval: 60, from: from, to: to, maxToShow: maxToShow, autoResize: autoResize)
         }
 
-        if let action = self.action(forItem: item), let item = barItem as? CustomButtonTouchBarItem {
-            item.actions.append(ItemAction(trigger: .singleTap, action))
-        }
-        if let longAction = self.longAction(forItem: item), let item = barItem as? CustomButtonTouchBarItem {
-            item.actions.append(ItemAction(trigger: .longTap, longAction))
-        }
-        
         if let touchBarItem = barItem as? CustomButtonTouchBarItem {
+            if let action = closure(for: item.legacyAction) {
+                touchBarItem.actions.append(ItemAction(trigger: .singleTap, action))
+            }
+            if let longAction = closure(for: item.legacyLongAction) {
+                touchBarItem.actions.append(ItemAction(trigger: .longTap, longAction))
+            }
             for action in item.actions {
-                touchBarItem.actions.append(ItemAction(trigger: action.trigger, self.closure(for: action)))
+                touchBarItem.actions.append(ItemAction(trigger: action.trigger, closure(for: action.value)))
             }
         }
         if case let .bordered(bordered)? = item.additionalParameters[.bordered], let item = barItem as? CustomButtonTouchBarItem {
@@ -574,11 +528,12 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         if case let .width(value)? = item.additionalParameters[.width], let widthBarItem = barItem as? CanSetWidth {
             widthBarItem.setWidth(value: value)
         }
-        if case let .image(source)? = item.additionalParameters[.image], let item = barItem as? CustomButtonTouchBarItem {
-            item.image = source.image
-        }
-        if case let .image(source)? = item.additionalParameters[.image], let group = barItem as? GroupBarItem {
-            group.iconImage = source.image
+        if case let .image(source)? = item.additionalParameters[.image] {
+            if let item = barItem as? CustomButtonTouchBarItem {
+                item.image = source.image
+            } else if let group = barItem as? GroupBarItem {
+                group.iconImage = source.image
+            }
         }
         if case let .title(value)? = item.additionalParameters[.title] {
             if let item = barItem as? GroupBarItem {
@@ -589,9 +544,16 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         }
         return barItem
     }
-    
-    func closure(for action: Action) -> (() -> Void)? {
-        switch action.value {
+
+    private func resolvedSliderImage(for item: BarItemDefinition, defaultIcon: String) -> NSImage? {
+        if case let .image(source)? = item.additionalParameters[.image] {
+            return source.image
+        }
+        return IconLibrary.image(named: defaultIcon)
+    }
+
+    func closure(for value: Action.Value) -> (() -> Void)? {
+        switch value {
         case let .hidKey(keycode: keycode):
             return { HIDPostAuxKey(keycode) }
         case let .keyPress(keycode: keycode):
@@ -600,121 +562,30 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             return { GenericKeyCombo(keyCode: CGKeyCode(keycode), modifiers: modifiers).send() }
         case let .appleScript(source: source):
             guard let appleScript = source.appleScript else {
-                print("cannot create apple script for item \(action)")
+                NSLog("BarPilot: cannot create AppleScript for action")
                 return {}
             }
             return {
                 DispatchQueue.appleScriptQueue.async {
                     var error: NSDictionary?
                     appleScript.executeAndReturnError(&error)
-                    if let error = error {
-                        print("error \(error) when handling \(action) ")
+                    if let error {
+                        NSLog("BarPilot: AppleScript action error: %@", error)
                     }
                 }
             }
         case let .shellScript(executable: executable, parameters: parameters):
             return {
-                let task = Process()
-                task.launchPath = executable
-                task.arguments = parameters
-                task.launch()
+                Process.launchExecutable(executable, arguments: parameters)
             }
         case let .openUrl(url: url):
             return {
-                if let url = URL(string: url), NSWorkspace.shared.open(url) {
+                if let parsedURL = URL(string: url), NSWorkspace.shared.open(parsedURL) {
                     #if DEBUG
-                        print("URL was successfully opened")
+                    print("URL was successfully opened")
                     #endif
                 } else {
-                    print("error", url)
-                }
-            }
-        case let .custom(closure: closure):
-            return closure
-        case .none:
-            return nil
-        }
-    }
-
-    func action(forItem item: BarItemDefinition) -> (() -> Void)? {
-        switch item.legacyAction {
-        case let .hidKey(keycode: keycode):
-            return { HIDPostAuxKey(keycode) }
-        case let .keyPress(keycode: keycode):
-            return { GenericKeyPress(keyCode: CGKeyCode(keycode)).send() }
-        case let .keyCombo(keycode: keycode, modifiers: modifiers):
-            return { GenericKeyCombo(keyCode: CGKeyCode(keycode), modifiers: modifiers).send() }
-        case let .appleScript(source: source):
-            guard let appleScript = source.appleScript else {
-                print("cannot create apple script for item \(item)")
-                return {}
-            }
-            return {
-                DispatchQueue.appleScriptQueue.async {
-                    var error: NSDictionary?
-                    appleScript.executeAndReturnError(&error)
-                    if let error = error {
-                        print("error \(error) when handling \(item) ")
-                    }
-                }
-            }
-        case let .shellScript(executable: executable, parameters: parameters):
-            return {
-                let task = Process()
-                task.launchPath = executable
-                task.arguments = parameters
-                task.launch()
-            }
-        case let .openUrl(url: url):
-            return {
-                if let url = URL(string: url), NSWorkspace.shared.open(url) {
-                    #if DEBUG
-                        print("URL was successfully opened")
-                    #endif
-                } else {
-                    print("error", url)
-                }
-            }
-        case let .custom(closure: closure):
-            return closure
-        case .none:
-            return nil
-        }
-    }
-
-    func longAction(forItem item: BarItemDefinition) -> (() -> Void)? {
-        switch item.legacyLongAction {
-        case let .hidKey(keycode: keycode):
-            return { HIDPostAuxKey(keycode) }
-        case let .keyPress(keycode: keycode):
-            return { GenericKeyPress(keyCode: CGKeyCode(keycode)).send() }
-        case let .appleScript(source: source):
-            guard let appleScript = source.appleScript else {
-                print("cannot create apple script for item \(item)")
-                return {}
-            }
-            return {
-                var error: NSDictionary?
-                appleScript.executeAndReturnError(&error)
-                if let error = error {
-                    print("error \(error) when handling \(item) ")
-                }
-            }
-        case let .shellScript(executable: executable, parameters: parameters):
-            return {
-                let task = Process()
-                task.launchPath = executable
-                task.arguments = parameters
-                task.launch()
-            }
-        case let .openUrl(url: url):
-            return {
-                if let url = URL(string: url), NSWorkspace.shared.open(url) {
-                    #if DEBUG
-                        print("URL was successfully opened")
-                    #endif
-                } else {
-                    print("error", url)
+                    NSLog("BarPilot: failed to open URL %@", url)
                 }
             }
         case let .custom(closure: closure):

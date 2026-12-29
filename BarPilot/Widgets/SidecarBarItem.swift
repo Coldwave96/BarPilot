@@ -44,8 +44,6 @@ final class Sidecar {
         manager = cls.perform(shared)?.takeUnretainedValue() as? NSObject
     }
 
-    var isAvailable: Bool { manager != nil }
-
     private func list(_ selector: String) -> [NSObject] {
         guard let manager = manager else { return [] }
         let devices = manager.perform(NSSelectorFromString(selector))?.takeUnretainedValue() as? [NSObject] ?? []
@@ -57,7 +55,8 @@ final class Sidecar {
     }
 
     static func name(of device: NSObject) -> String? {
-        device.value(forKey: "name") as? String
+        guard device.responds(to: NSSelectorFromString("name")) else { return nil }
+        return device.value(forKey: "name") as? String
     }
 
     /// iPads this Mac can use as a display right now (signed in to the same Apple ID, nearby or on USB).
@@ -85,9 +84,16 @@ final class Sidecar {
 }
 
 class SidecarBarItem: CustomButtonTouchBarItem {
+    private struct RenderState: Equatable {
+        let connected: Bool
+        let usable: Bool
+        let busy: Bool
+    }
+
     private let deviceName: String?
     private var timer: Timer?
     private var isBusy = false
+    private var lastRenderedState: RenderState?
 
     /// `deviceName`: the iPad to use when several are available (its name as shown in Control Center).
     /// Without it the first available iPad is used.
@@ -99,11 +105,8 @@ class SidecarBarItem: CustomButtonTouchBarItem {
 
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.toggle() })
 
-        // Sidecar also starts and stops from Control Center, the iPad itself or when the iPad leaves,
-        // so the state is polled like the Do Not Disturb button.
-        let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.refresh() }
-        RunLoop.current.add(timer, forMode: .common)
-        self.timer = timer
+        // Sidecar can also start/stop from Control Center or the iPad itself, so poll periodically.
+        timer = Timer.widgetTimer(every: 2, mode: .common) { [weak self] in self?.refresh() }
 
         refresh()
     }
@@ -147,11 +150,13 @@ class SidecarBarItem: CustomButtonTouchBarItem {
     func refresh() {
         let connected = connectedDevice != nil
         let usable = connected || availableDevice != nil
-        let icon = IconLibrary.image(
-            named: connected ? "sidecar-on" : "sidecar-off"
-        )
+        let nextState = RenderState(connected: connected, usable: usable, busy: isBusy)
+        guard nextState != lastRenderedState else { return }
+        lastRenderedState = nextState
+
+        let icon = IconLibrary.image(named: connected ? "sidecar-on" : "sidecar-off")
         // Dimmed while no iPad is in reach or a request is running, so the tap visibly does nothing.
-        if let icon = icon, !usable || isBusy {
+        if let icon, !usable || isBusy {
             image = IconLibrary.tinted(icon, color: NSColor(white: 1, alpha: 0.4))
         } else {
             image = icon

@@ -2,10 +2,7 @@ import AppKit
 import XCTest
 
 final class TouchBarVisibilityTests: XCTestCase {
-    /// The centre of the bar is a stack view inside a scroll view whose frame is set once, from the size at
-    /// creation (ScrollViewItem). A widget that starts hidden and appears with its first value must widen it,
-    /// or it is clipped.
-    func testShowingAViewWidensTheScrollingStack() {
+    func testSetShownInBarResizesScrollStackAndTogglesStandaloneView() {
         let widget = NSView()
         widget.translatesAutoresizingMaskIntoConstraints = false
         widget.widthAnchor.constraint(equalToConstant: 40).isActive = true
@@ -23,12 +20,10 @@ final class TouchBarVisibilityTests: XCTestCase {
         widget.setShownInBar(false)
         XCTAssertTrue(widget.isHidden)
         XCTAssertEqual(stack.frame.width, 0)
-    }
 
-    func testAViewOutsideAScrollAreaIsOnlyShown() {
-        let widget = NSView()
-        widget.isHidden = true
-        widget.setShownInBar(true)
-        XCTAssertFalse(widget.isHidden)
+        let standalone = NSView()
+        standalone.isHidden = true
+        standalone.setShownInBar(true)
+        XCTAssertFalse(standalone.isHidden)
     }
 }

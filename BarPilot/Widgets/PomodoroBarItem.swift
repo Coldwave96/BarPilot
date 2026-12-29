@@ -9,28 +9,7 @@
 import Cocoa
 import UserNotifications
 
-class PomodoroBarItem: CustomButtonTouchBarItem, Widget {
-    static let identifier = "com.coldwave96.BarPilot.pomodoro."
-    static let name = "pomodoro"
-    static let decoder: ParametersDecoder = { decoder in
-        enum CodingKeys: String, CodingKey {
-            case workTime
-            case restTime
-        }
-
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let workTime = try container.decodeIfPresent(Double.self, forKey: .workTime)
-        let restTime = try container.decodeIfPresent(Double.self, forKey: .restTime)
-
-        return (
-            item: .pomodoro(workTime: workTime ?? 1500.00, restTime: restTime ?? 300),
-            actions: [],
-            legacyAction: .none,
-            legacyLongAction: .none,
-            parameters: [:]
-        )
-    }
-
+class PomodoroBarItem: CustomButtonTouchBarItem {
     // Shown with the outline "timer" icon; the tomato emoji is only the fallback while that asset is missing.
     private let defaultTitle = "🍅 "
     private func iconTitle(_ text: String = "") -> NSAttributedString {
@@ -108,7 +87,7 @@ class PomodoroBarItem: CustomButtonTouchBarItem, Widget {
         let center = UNUserNotificationCenter.current()
         let content = UNMutableNotificationContent()
         content.title = "Pomodoro"
-        content.body = isWork ? "it's time to rest your mind!" : "It's time to work!"
+        content.body = isWork ? "It's time to rest your mind!" : "It's time to work!"
         center.requestAuthorization(options: [.alert]) { granted, _ in
             guard granted else { return }
             center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil))

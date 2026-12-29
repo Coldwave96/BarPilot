@@ -37,8 +37,8 @@ enum PomodoroDuration {
 struct BarItemDefinition: Decodable {
     let type: ItemType
     let actions: [Action]
-    let legacyAction: LegacyActionType
-    let legacyLongAction: LegacyLongActionType
+    let legacyAction: Action.Value
+    let legacyLongAction: Action.Value
     let additionalParameters: [GeneralParameters.CodingKeys: GeneralParameter]
 
     private enum CodingKeys: String, CodingKey {
@@ -46,7 +46,7 @@ struct BarItemDefinition: Decodable {
         case actions
     }
 
-    init(type: ItemType, actions: [Action], action: LegacyActionType, legacyLongAction: LegacyLongActionType, additionalParameters: [GeneralParameters.CodingKeys: GeneralParameter]) {
+    init(type: ItemType, actions: [Action], action: Action.Value, legacyLongAction: Action.Value, additionalParameters: [GeneralParameters.CodingKeys: GeneralParameter]) {
         self.type = type
         self.actions = actions
         self.legacyAction = action
@@ -79,8 +79,8 @@ struct BarItemDefinition: Decodable {
 typealias ParametersDecoder = (Decoder) throws -> (
     item: ItemType,
     actions: [Action],
-    legacyAction: LegacyActionType,
-    legacyLongAction: LegacyLongActionType,
+    legacyAction: Action.Value,
+    legacyLongAction: Action.Value,
     parameters: [GeneralParameters.CodingKeys: GeneralParameter]
 )
 
@@ -89,7 +89,7 @@ typealias ParametersDecoder = (Decoder) throws -> (
 /// Global so TouchBarController can build "exitTouchbar"/"close" the same way.
 func makeIconButton(_ icon: String, fallbackTitle: String = "",
                        action: Action, parameters: [GeneralParameters.CodingKeys: GeneralParameter] = [:]) -> (
-    item: ItemType, actions: [Action], legacyAction: LegacyActionType, legacyLongAction: LegacyLongActionType,
+    item: ItemType, actions: [Action], legacyAction: Action.Value, legacyLongAction: Action.Value,
     parameters: [GeneralParameters.CodingKeys: GeneralParameter]
 ) {
     var parameters = parameters
@@ -145,8 +145,8 @@ class SupportedTypesHolder {
         return supportedTypes[type] ?? { decoder in (
             item: try ItemType(from: decoder),
             actions: actions,
-            legacyAction: try LegacyActionType(from: decoder),
-            legacyLongAction: try LegacyLongActionType(from: decoder),
+            legacyAction: try Action.Value.decodeLegacyAction(from: decoder),
+            legacyLongAction: try Action.Value.decodeLegacyLongAction(from: decoder),
             parameters: [:]
         ) }
     }
@@ -155,7 +155,7 @@ class SupportedTypesHolder {
         supportedTypes[typename] = decoder
     }
 
-    func register(typename: String, item: ItemType, actions: [Action], legacyAction: LegacyActionType, legacyLongAction: LegacyLongActionType) {
+    func register(typename: String, item: ItemType, actions: [Action], legacyAction: Action.Value, legacyLongAction: Action.Value) {
         register(typename: typename) { _ in
             (
                 item: item,
@@ -175,8 +175,6 @@ enum ItemType: Decodable {
     case timeButton(formatTemplate: String, timeZone: String?, locale: String?)
     case battery
     case cpu(refreshInterval: Double)
-    case codexToday(refreshInterval: Double)
-    case codexQuota(refreshInterval: Double)
     case pilotPet
     case aiAction(title: String, prompt: String, icon: String?)
     case dock(autoResize: Bool, filter: String?)
@@ -184,7 +182,6 @@ enum ItemType: Decodable {
     case brightness(refreshInterval: Double)
     case keyboardBrightness(refreshInterval: Double)
     case weather(interval: Double, units: String, api_key: String, icon_type: String)
-    case yandexWeather(interval: Double)
     case currency(interval: Double, from: String, to: String, full: Bool)
     case inputsource
     case music(interval: Double, disableMarquee: Bool)
@@ -215,9 +212,6 @@ enum ItemType: Decodable {
         case icon_type
         case formatTemplate
         case locale
-        case image
-        case url
-        case longUrl
         case items
         case workTime
         case restTime
@@ -247,8 +241,6 @@ enum ItemType: Decodable {
         case timeButton
         case battery
         case cpu
-        case codexToday
-        case codexQuota
         case pilotPet
         case aiAction
         case dock
@@ -295,8 +287,8 @@ enum ItemType: Decodable {
 
         case .timeButton:
             let template = try container.decodeIfPresent(String.self, forKey: .formatTemplate) ?? "HH:mm"
-            let timeZone = try container.decodeIfPresent(String.self, forKey: .timeZone) ?? nil
-            let locale = try container.decodeIfPresent(String.self, forKey: .locale) ?? nil
+            let timeZone = try container.decodeIfPresent(String.self, forKey: .timeZone)
+            let locale = try container.decodeIfPresent(String.self, forKey: .locale)
             self = .timeButton(formatTemplate: template, timeZone: timeZone, locale: locale)
 
         case .battery:
@@ -305,14 +297,6 @@ enum ItemType: Decodable {
         case .cpu:
             let refreshInterval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 5.0
             self = .cpu(refreshInterval: refreshInterval)
-
-        case .codexToday:
-            let refreshInterval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 10.0
-            self = .codexToday(refreshInterval: refreshInterval)
-
-        case .codexQuota:
-            let refreshInterval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 10.0
-            self = .codexQuota(refreshInterval: refreshInterval)
 
         case .pilotPet:
             self = .pilotPet
@@ -347,8 +331,9 @@ enum ItemType: Decodable {
             self = .weather(interval: interval, units: units, api_key: api_key, icon_type: icon_type)
             
         case .yandexWeather:
+            // Legacy preset alias: migrated to Open-Meteo (no API key required).
             let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 1800.0
-            self = .yandexWeather(interval: interval)
+            self = .weather(interval: interval, units: "metric", api_key: "", icon_type: "images")
 
         case .currency:
             let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 600.0
@@ -423,16 +408,6 @@ enum ItemType: Decodable {
     }
 }
 
-struct FailableDecodable<Base : Decodable> : Decodable {
-
-    let base: Base?
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.singleValueContainer()
-        self.base = try? container.decode(Base.self)
-    }
-}
-
 struct Action: Decodable {
     enum Trigger: String, Decodable {
         case singleTap
@@ -440,7 +415,7 @@ struct Action: Decodable {
         case tripleTap
         case longTap
     }
-    
+
     enum Value {
         case none
         case hidKey(keycode: Int32)
@@ -450,18 +425,86 @@ struct Action: Decodable {
         case shellScript(executable: String, parameters: [String])
         case custom(closure: () -> Void)
         case openUrl(url: String)
+
+        private enum RawKind: String, Decodable {
+            case hidKey
+            case keyPress
+            case keyCombo
+            case appleScript
+            case shellScript
+            case openUrl
+        }
+
+        private enum StandardKeys: String, CodingKey {
+            case action, keycode, modifiers, actionAppleScript, executablePath, shellArguments, url
+        }
+
+        private enum LongKeys: String, CodingKey {
+            case longAction, longKeycode, longModifiers, longActionAppleScript, longExecutablePath, longShellArguments, longUrl
+        }
+
+        fileprivate static func decode<K: CodingKey>(
+            from container: KeyedDecodingContainer<K>,
+            actionKey: K,
+            keycodeKey: K,
+            modifiersKey: K,
+            appleScriptKey: K,
+            executableKey: K,
+            argumentsKey: K,
+            urlKey: K
+        ) throws -> Value {
+            switch try container.decodeIfPresent(RawKind.self, forKey: actionKey) {
+            case .hidKey:
+                return .hidKey(keycode: try container.decode(Int32.self, forKey: keycodeKey))
+            case .keyPress:
+                return .keyPress(keycode: try container.decode(Int.self, forKey: keycodeKey))
+            case .keyCombo:
+                let keycode = try container.decode(Int.self, forKey: keycodeKey)
+                let modifiers = try container.decodeIfPresent([String].self, forKey: modifiersKey) ?? []
+                return .keyCombo(keycode: keycode, modifiers: modifiers)
+            case .appleScript:
+                return .appleScript(source: try container.decode(Source.self, forKey: appleScriptKey))
+            case .shellScript:
+                let executable = try container.decode(String.self, forKey: executableKey)
+                let parameters = try container.decodeIfPresent([String].self, forKey: argumentsKey) ?? []
+                return .shellScript(executable: executable, parameters: parameters)
+            case .openUrl:
+                return .openUrl(url: try container.decode(String.self, forKey: urlKey))
+            case .none:
+                return .none
+            }
+        }
+
+        static func decodeLegacyAction(from decoder: Decoder) throws -> Value {
+            let container = try decoder.container(keyedBy: StandardKeys.self)
+            return try decode(
+                from: container,
+                actionKey: .action,
+                keycodeKey: .keycode,
+                modifiersKey: .modifiers,
+                appleScriptKey: .actionAppleScript,
+                executableKey: .executablePath,
+                argumentsKey: .shellArguments,
+                urlKey: .url
+            )
+        }
+
+        static func decodeLegacyLongAction(from decoder: Decoder) throws -> Value {
+            let container = try decoder.container(keyedBy: LongKeys.self)
+            return try decode(
+                from: container,
+                actionKey: .longAction,
+                keycodeKey: .longKeycode,
+                modifiersKey: .longModifiers,
+                appleScriptKey: .longActionAppleScript,
+                executableKey: .longExecutablePath,
+                argumentsKey: .longShellArguments,
+                urlKey: .longUrl
+            )
+        }
     }
-    
-    private enum ActionTypeRaw: String, Decodable {
-        case hidKey
-        case keyPress
-        case keyCombo
-        case appleScript
-        case shellScript
-        case openUrl
-    }
-    
-    enum CodingKeys: String, CodingKey {
+
+    private enum CodingKeys: String, CodingKey {
         case trigger
         case action
         case keycode
@@ -471,174 +514,28 @@ struct Action: Decodable {
         case shellArguments
         case url
     }
-    
+
     let trigger: Trigger
     let value: Value
-    
+
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
-        
         trigger = try container.decode(Trigger.self, forKey: .trigger)
-        let type = try container.decodeIfPresent(ActionTypeRaw.self, forKey: .action)
-
-        switch type {
-        case .some(.hidKey):
-            let keycode = try container.decode(Int32.self, forKey: .keycode)
-            value = .hidKey(keycode: keycode)
-
-        case .some(.keyPress):
-            let keycode = try container.decode(Int.self, forKey: .keycode)
-            value = .keyPress(keycode: keycode)
-
-        case .some(.keyCombo):
-            let keycode = try container.decode(Int.self, forKey: .keycode)
-            let modifiers = try container.decodeIfPresent([String].self, forKey: .modifiers) ?? []
-            value = .keyCombo(keycode: keycode, modifiers: modifiers)
-
-        case .some(.appleScript):
-            let source = try container.decode(Source.self, forKey: .actionAppleScript)
-            value = .appleScript(source: source)
-
-        case .some(.shellScript):
-            let executable = try container.decode(String.self, forKey: .executablePath)
-            let parameters = try container.decodeIfPresent([String].self, forKey: .shellArguments) ?? []
-            value = .shellScript(executable: executable, parameters: parameters)
-
-        case .some(.openUrl):
-            let url = try container.decode(String.self, forKey: .url)
-            value = .openUrl(url: url)
-        case .none:
-            value = .none
-        }
+        value = try Value.decode(
+            from: container,
+            actionKey: .action,
+            keycodeKey: .keycode,
+            modifiersKey: .modifiers,
+            appleScriptKey: .actionAppleScript,
+            executableKey: .executablePath,
+            argumentsKey: .shellArguments,
+            urlKey: .url
+        )
     }
-    
+
     init(trigger: Trigger, value: Value) {
         self.trigger = trigger
         self.value = value
-    }
-}
-
-enum LegacyActionType: Decodable {
-    case none
-    case hidKey(keycode: Int32)
-    case keyPress(keycode: Int)
-    case keyCombo(keycode: Int, modifiers: [String])
-    case appleScript(source: SourceProtocol)
-    case shellScript(executable: String, parameters: [String])
-    case custom(closure: () -> Void)
-    case openUrl(url: String)
-
-    private enum CodingKeys: String, CodingKey {
-        case action
-        case keycode
-        case modifiers
-        case actionAppleScript
-        case executablePath
-        case shellArguments
-        case url
-    }
-
-    private enum ActionTypeRaw: String, Decodable {
-        case hidKey
-        case keyPress
-        case keyCombo
-        case appleScript
-        case shellScript
-        case openUrl
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let type = try container.decodeIfPresent(ActionTypeRaw.self, forKey: .action)
-
-        switch type {
-        case .some(.hidKey):
-            let keycode = try container.decode(Int32.self, forKey: .keycode)
-            self = .hidKey(keycode: keycode)
-
-        case .some(.keyPress):
-            let keycode = try container.decode(Int.self, forKey: .keycode)
-            self = .keyPress(keycode: keycode)
-
-        case .some(.keyCombo):
-            let keycode = try container.decode(Int.self, forKey: .keycode)
-            let modifiers = try container.decodeIfPresent([String].self, forKey: .modifiers) ?? []
-            self = .keyCombo(keycode: keycode, modifiers: modifiers)
-
-        case .some(.appleScript):
-            let source = try container.decode(Source.self, forKey: .actionAppleScript)
-            self = .appleScript(source: source)
-
-        case .some(.shellScript):
-            let executable = try container.decode(String.self, forKey: .executablePath)
-            let parameters = try container.decodeIfPresent([String].self, forKey: .shellArguments) ?? []
-            self = .shellScript(executable: executable, parameters: parameters)
-
-        case .some(.openUrl):
-            let url = try container.decode(String.self, forKey: .url)
-            self = .openUrl(url: url)
-
-        case .none:
-            self = .none
-        }
-    }
-}
-
-enum LegacyLongActionType: Decodable {
-    case none
-    case hidKey(keycode: Int32)
-    case keyPress(keycode: Int)
-    case appleScript(source: SourceProtocol)
-    case shellScript(executable: String, parameters: [String])
-    case custom(closure: () -> Void)
-    case openUrl(url: String)
-
-    private enum CodingKeys: String, CodingKey {
-        case longAction
-        case longKeycode
-        case longActionAppleScript
-        case longExecutablePath
-        case longShellArguments
-        case longUrl
-    }
-
-    private enum LongActionTypeRaw: String, Decodable {
-        case hidKey
-        case keyPress
-        case appleScript
-        case shellScript
-        case openUrl
-    }
-
-    init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let longType = try container.decodeIfPresent(LongActionTypeRaw.self, forKey: .longAction)
-
-        switch longType {
-        case .some(.hidKey):
-            let keycode = try container.decode(Int32.self, forKey: .longKeycode)
-            self = .hidKey(keycode: keycode)
-
-        case .some(.keyPress):
-            let keycode = try container.decode(Int.self, forKey: .longKeycode)
-            self = .keyPress(keycode: keycode)
-
-        case .some(.appleScript):
-            let source = try container.decode(Source.self, forKey: .longActionAppleScript)
-            self = .appleScript(source: source)
-
-        case .some(.shellScript):
-            let executable = try container.decode(String.self, forKey: .longExecutablePath)
-            let parameters = try container.decodeIfPresent([String].self, forKey: .longShellArguments) ?? []
-            self = .shellScript(executable: executable, parameters: parameters)
-
-        case .some(.openUrl):
-            let longUrl = try container.decode(String.self, forKey: .longUrl)
-            self = .openUrl(url: longUrl)
-
-        case .none:
-            self = .none
-        }
     }
 }
 
@@ -734,8 +631,7 @@ struct Source: Decodable, SourceProtocol {
     var image: NSImage? {
         // An icon wins over the other forms; an unknown name gives nil rather than falling through.
         if let icon = icon { return IconLibrary.image(named: icon) }
-        if #available(macOS 11.0, *),
-           let systemName = systemName,
+        if let systemName = systemName,
            let image = NSImage(systemSymbolName: systemName, accessibilityDescription: nil) {
             image.isTemplate = true
             return image.withSymbolConfiguration(.init(pointSize: 15, weight: .regular)) ?? image
@@ -745,18 +641,6 @@ struct Source: Decodable, SourceProtocol {
 
     var appleScript: NSAppleScript? {
         return filePath?.fileURL.appleScript ?? string?.appleScript
-    }
-
-    private init(filePath: String?, base64: String?, inline: String?, systemName: String?, icon: String?) {
-        self.filePath = filePath
-        self.base64 = base64
-        self.inline = inline
-        self.systemName = systemName
-        self.icon = icon
-    }
-
-    init(filePath: String) {
-        self.init(filePath: filePath, base64: nil, inline: nil, systemName: nil, icon: nil)
     }
 }
 

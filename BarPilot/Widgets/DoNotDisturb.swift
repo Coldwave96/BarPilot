@@ -165,21 +165,26 @@ public struct DoNotDisturb {
         }
 
         private static let cgs: CGSFunctions? = {
-            let handle = dlopen("/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight", RTLD_LAZY)
-                ?? dlopen("/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics", RTLD_LAZY)
-            guard let handle,
-                  let isEn = dlsym(handle, "CGSIsSymbolicHotKeyEnabled"),
-                  let setEn = dlsym(handle, "CGSSetSymbolicHotKeyEnabled"),
-                  let getVal = dlsym(handle, "CGSGetSymbolicHotKeyValue"),
-                  let setVal = dlsym(handle, "CGSSetSymbolicHotKeyValue") else {
-                return nil
+            let paths = [
+                "/System/Library/PrivateFrameworks/SkyLight.framework/SkyLight",
+                "/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics",
+            ]
+            for path in paths {
+                guard let handle = dlopen(path, RTLD_LAZY),
+                      let isEn = dlsym(handle, "CGSIsSymbolicHotKeyEnabled"),
+                      let setEn = dlsym(handle, "CGSSetSymbolicHotKeyEnabled"),
+                      let getVal = dlsym(handle, "CGSGetSymbolicHotKeyValue"),
+                      let setVal = dlsym(handle, "CGSSetSymbolicHotKeyValue") else {
+                    continue
+                }
+                return CGSFunctions(
+                    isEnabled: unsafeBitCast(isEn, to: IsEnabledFn.self),
+                    setEnabled: unsafeBitCast(setEn, to: SetEnabledFn.self),
+                    getValue: unsafeBitCast(getVal, to: GetValueFn.self),
+                    setValue: unsafeBitCast(setVal, to: SetValueFn.self)
+                )
             }
-            return CGSFunctions(
-                isEnabled: unsafeBitCast(isEn, to: IsEnabledFn.self),
-                setEnabled: unsafeBitCast(setEn, to: SetEnabledFn.self),
-                getValue: unsafeBitCast(getVal, to: GetValueFn.self),
-                setValue: unsafeBitCast(setVal, to: SetValueFn.self)
-            )
+            return nil
         }()
 
         static func toggle() {

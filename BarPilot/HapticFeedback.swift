@@ -8,20 +8,30 @@
 
 import IOKit
 
-class HapticFeedback {
-
+final class HapticFeedback {
     // Fallback IDs, only used when runtime discovery (see discoverDeviceIDs) finds nothing usable.
-    // Hardcoded IDs differ per model; e.g. on a MacBookPro17,1 (M1 2020) measured via ioreg the real IDs are
-    // 0x200_0000_0000_0027 and ...2B, which the old M1 entries (…24/…23) did not match.
     private let fallbackDeviceIDs: [UInt64] = [
         0x200_0000_0100_0000,   // MacBook Pro 2016/2017
         0x300_0000_8050_0000,   // MacBook Pro 2019/2018
         0x200_0000_0000_0024,   // MacBook Pro (13-inch, M1, 2020)
-        0x200_0000_0000_0023    // MacBook Pro M1 13-Inch 2020 with 1tb
+        0x200_0000_0000_0023,   // MacBook Pro M1 13-Inch 2020 with 1tb
     ]
 
+    enum HapticType: Int32 {
+        case back = 1
+        case click = 2
+        case strong = 6
+    }
+
+    private var actuatorRef: CFTypeRef?
+
+    static let instance = HapticFeedback()
+
+    private init() {
+        recreateDevice()
+    }
+
     /// Reads "Multitouch ID" of every AppleMultitouchDevice in the IORegistry.
-    /// Basis: `ioreg -r -c AppleMultitouchDevice -l -w0` shows that property on each device.
     private func discoverDeviceIDs() -> [UInt64] {
         var iterator: io_iterator_t = 0
         guard IOServiceGetMatchingServices(kIOMainPortDefault, IOServiceMatching("AppleMultitouchDevice"), &iterator) == KERN_SUCCESS else {
@@ -40,67 +50,39 @@ class HapticFeedback {
         return ids
     }
 
-    // you can get a plist `otool -s __TEXT __tpad_act_plist /System/Library/PrivateFrameworks/MultitouchSupport.framework/Versions/Current/MultitouchSupport|tail -n +3|awk -F'\t' '{print $2}'|xxd -r -p`
-    enum HapticType: Int32, CaseIterable {
-        case back = 1
-        case click = 2
-        case weak = 3
-        case medium = 4
-        case weakMedium = 5
-        case strong = 6
-        case reserved1 = 15
-        case reserved2 = 16
-    }
-
-    private var actuatorRef: CFTypeRef?
-
-    static var instance = HapticFeedback()
-
-    // MARK: - Init
-
-    private init() {
-        self.recreateDevice()
-    }
-
     private func recreateDevice() {
         if let actuatorRef = self.actuatorRef {
             MTActuatorClose(actuatorRef)
-            self.actuatorRef = nil // just in case %)
+            self.actuatorRef = nil
         }
 
-        guard self.actuatorRef == nil else {
-            return
-        }
-
-        // Discovered IDs first, then the hardcoded fallbacks (deduplicated). The first ID whose actuator
-        // can be created AND opened wins; the others are released instead of being overwritten/leaked.
-        // MTActuatorCreateFromDeviceID may return NULL -> declared _Nullable in the bridging header.
         var candidates = discoverDeviceIDs()
         for id in fallbackDeviceIDs where !candidates.contains(id) { candidates.append(id) }
 
         for deviceID in candidates {
             guard let actuator = MTActuatorCreateFromDeviceID(deviceID)?.takeRetainedValue() else { continue }
             if MTActuatorOpen(actuator) == kIOReturnSuccess {
-                MTActuatorClose(actuator) // getActuatorIfPosible() reopens per tap
+                MTActuatorClose(actuator)
                 self.actuatorRef = actuator
                 return
             }
-            // not openable (e.g. Touch Bar digitizer without actuator): actuator is released by ARC
         }
     }
 
-    // MARK: - Tap action
-
-    private func getActuatorIfPosible() -> CFTypeRef? {
+    private func openActuatorIfPossible() -> CFTypeRef? {
         guard AppSettings.hapticFeedbackState else { return nil }
         guard let actuatorRef = self.actuatorRef else {
-            print("guard actuatorRef == nil (no haptic device found?)")
+            #if DEBUG
+            print("BarPilot HapticFeedback: no haptic actuator available")
+            #endif
             return nil
         }
 
         guard MTActuatorOpen(actuatorRef) == kIOReturnSuccess else {
-            print("guard MTActuatorOpen")
-            self.recreateDevice()
+            #if DEBUG
+            print("BarPilot HapticFeedback: MTActuatorOpen failed, recreating device")
+            #endif
+            recreateDevice()
             return nil
         }
 
@@ -108,16 +90,16 @@ class HapticFeedback {
     }
 
     func tap(type: HapticType) {
-        guard let actuator = getActuatorIfPosible() else { return }
+        guard let actuator = openActuatorIfPossible() else { return }
+        defer { _ = MTActuatorClose(actuator) }
 
-        guard MTActuatorActuate(actuator, type.rawValue, 0, 0, 0) == kIOReturnSuccess else {
-            print("guard MTActuatorActuate")
-            return
+        let result = MTActuatorActuate(actuator, type.rawValue, 0, 0, 0)
+        #if DEBUG
+        if result != kIOReturnSuccess {
+            print("BarPilot HapticFeedback: MTActuatorActuate failed (\(result))")
         }
-
-        guard MTActuatorClose(actuator) == kIOReturnSuccess else {
-            print("guard MTActuatorClose")
-            return
-        }
+        #else
+        _ = result
+        #endif
     }
 }

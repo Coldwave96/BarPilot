@@ -50,22 +50,26 @@ void sharedFileListDidChange(LSSharedFileListRef inList, void *context)
 - (id) init
 {
     self = [super init];
-    loginItems = LSSharedFileListCreate(NULL, kLSSharedFileListSessionLoginItems, NULL);
-    LSSharedFileListAddObserver(loginItems, CFRunLoopGetMain(),
-                                (CFStringRef)NSDefaultRunLoopMode, sharedFileListDidChange, (voidPtr)CFBridgingRetain(self));
+    if (self) {
+        loginItems = LSSharedFileListCreate(NULL, kLSSharedFileListSessionLoginItems, NULL);
+        if (loginItems != NULL) {
+            LSSharedFileListAddObserver(loginItems, CFRunLoopGetMain(),
+                                        (CFStringRef)NSDefaultRunLoopMode, sharedFileListDidChange, (__bridge void *)(self));
+        }
+    }
     return self;
 }
 
 - (void) dealloc
 {
-    LSSharedFileListRemoveObserver(loginItems, CFRunLoopGetMain(),
-                                   (CFStringRef)NSDefaultRunLoopMode, sharedFileListDidChange, (__bridge void *)(self));
-    CFRelease(loginItems);
+    if (loginItems != NULL) {
+        LSSharedFileListRemoveObserver(loginItems, CFRunLoopGetMain(),
+                                       (CFStringRef)NSDefaultRunLoopMode, sharedFileListDidChange, (__bridge void *)(self));
+        CFRelease(loginItems);
+    }
 }
 
 #pragma mark Launch List Control
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wdeprecated-declarations"
 LSSharedFileListItemRef copyItemWithURLinFileList(NSURL* wantedURL, LSSharedFileListRef fileList) {
     if (wantedURL == NULL || fileList == NULL)
         return NULL;
@@ -84,11 +88,15 @@ LSSharedFileListItemRef copyItemWithURLinFileList(NSURL* wantedURL, LSSharedFile
     
     return NULL;
 }
-#pragma clang diagnostic pop
 
 - (BOOL) willLaunchAtLogin: (NSURL*) itemURL
 {
-    return !!copyItemWithURLinFileList(itemURL, loginItems);
+    LSSharedFileListItemRef item = copyItemWithURLinFileList(itemURL, loginItems);
+    if (item != NULL) {
+        CFRelease(item);
+        return YES;
+    }
+    return NO;
 }
 
 - (void) setLaunchAtLogin: (BOOL) enabled forURL: (NSURL*) itemURL

@@ -1,6 +1,6 @@
 import Foundation
 
-class ScrollViewItem: NSCustomTouchBarItem/*, NSGestureRecognizerDelegate*/ {
+class ScrollViewItem: NSCustomTouchBarItem {
 
     init(identifier: NSTouchBarItem.Identifier, items: [NSTouchBarItem]) {
         super.init(identifier: identifier)

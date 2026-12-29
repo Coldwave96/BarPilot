@@ -6,20 +6,21 @@
 //  Copyright © 2018 Anton Palgunov. All rights reserved.
 //
 
+import Carbon
 import Cocoa
 
 class InputSourceBarItem: CustomButtonTouchBarItem {
-    fileprivate var notificationCenter: CFNotificationCenter
-    let buttonSize = NSSize(width: 21, height: 21)
+    private let notificationCenter: CFNotificationCenter
+    private let buttonSize = NSSize(width: 21, height: 21)
 
     init(identifier: NSTouchBarItem.Identifier) {
         notificationCenter = CFNotificationCenterGetDistributedCenter()
         super.init(identifier: identifier, title: "⏳")
         showLoadingPlaceholder()
 
-        observeIputSourceChangedNotification()
+        observeInputSourceChangedNotification()
         textInputSourceDidChange()
-        
+
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in
             self?.switchInputSource()
         })
@@ -30,105 +31,96 @@ class InputSourceBarItem: CustomButtonTouchBarItem {
     }
 
     deinit {
-        CFNotificationCenterRemoveEveryObserver(notificationCenter, UnsafeRawPointer(Unmanaged.passUnretained(self).toOpaque()))
+        CFNotificationCenterRemoveEveryObserver(notificationCenter, Unmanaged.passUnretained(self).toOpaque())
     }
 
-    @objc public func textInputSourceDidChange() {
-        let currentSource = TISCopyCurrentKeyboardInputSource().takeUnretainedValue()
+    private func textInputSourceDidChange() {
+        let currentSource = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
 
         var iconImage: NSImage?
-
         if let imageURL = currentSource.iconImageURL,
-            let image = NSImage(contentsOf: imageURL) {
-            iconImage = image
+           let loaded = NSImage(contentsOf: imageURL) {
+            iconImage = loaded
         } else if let iconRef = currentSource.iconRef {
-            iconImage = AMR_NSImageFromIconRef(iconRef) // ObjC wrapper, see AMR_ANSIEscapeHelper.h
+            iconImage = AMR_NSImageFromIconRef(iconRef)
         }
 
-        if let iconImage = iconImage {
+        if let iconImage {
             iconImage.size = buttonSize
             image = iconImage
             title = ""
         } else {
+            image = nil
             title = currentSource.name
         }
     }
 
-    @objc private func switchInputSource() {
-        var inputSources: [TISInputSource] = []
+    private func switchInputSource() {
+        let currentSource = TISCopyCurrentKeyboardInputSource().takeRetainedValue()
+        guard let list = TISCreateInputSourceList(nil, false)?.takeRetainedValue() as? [TISInputSource] else { return }
 
-        let currentSource = TISCopyCurrentKeyboardInputSource().takeUnretainedValue()
-        let inputSourceNSArray = TISCreateInputSourceList(nil, false).takeRetainedValue() as NSArray
-        let elements = inputSourceNSArray as! [TISInputSource]
-
-        inputSources = elements.filter({
-            $0.category == TISInputSource.Category.keyboardInputSource && $0.isSelectable
-        })
-
-        for item in inputSources {
-            if item.id != currentSource.id {
-                TISSelectInputSource(item)
-                break
-            }
+        let inputSources = list.filter {
+            $0.category == TISInputSource.keyboardCategory && $0.isSelectable
         }
+        guard inputSources.count > 1 else { return }
+
+        let currentIndex = inputSources.firstIndex { $0.id == currentSource.id } ?? -1
+        let next = inputSources[(currentIndex + 1) % inputSources.count]
+        TISSelectInputSource(next)
     }
 
-    @objc public func observeIputSourceChangedNotification() {
+    private func observeInputSourceChangedNotification() {
         let callback: CFNotificationCallback = { _, observer, _, _, _ in
-            let mySelf = Unmanaged<InputSourceBarItem>.fromOpaque(observer!).takeUnretainedValue()
-            mySelf.textInputSourceDidChange()
+            guard let observer else { return }
+            let item = Unmanaged<InputSourceBarItem>.fromOpaque(observer).takeUnretainedValue()
+            DispatchQueue.main.async { [weak item] in
+                item?.textInputSourceDidChange()
+            }
         }
 
-        CFNotificationCenterAddObserver(notificationCenter,
-                                        UnsafeRawPointer(Unmanaged.passUnretained(self).toOpaque()),
-                                        callback,
-                                        kTISNotifySelectedKeyboardInputSourceChanged,
-                                        nil,
-                                        .deliverImmediately)
+        CFNotificationCenterAddObserver(
+            notificationCenter,
+            Unmanaged.passUnretained(self).toOpaque(),
+            callback,
+            kTISNotifySelectedKeyboardInputSourceChanged,
+            nil,
+            .deliverImmediately
+        )
     }
 }
 
-extension TISInputSource {
-    enum Category {
-        static var keyboardInputSource: String {
-            return kTISCategoryKeyboardInputSource as String
-        }
+private extension TISInputSource {
+    static var keyboardCategory: String {
+        kTISCategoryKeyboardInputSource as String
     }
 
-    private func getProperty(_ key: CFString) -> AnyObject? {
-        let cfType = TISGetInputSourceProperty(self, key)
-        if cfType != nil {
-            return Unmanaged<AnyObject>.fromOpaque(cfType!).takeUnretainedValue()
-        } else {
-            return nil
-        }
+    private func property(_ key: CFString) -> AnyObject? {
+        guard let raw = TISGetInputSourceProperty(self, key) else { return nil }
+        return Unmanaged<AnyObject>.fromOpaque(raw).takeUnretainedValue()
     }
 
     var id: String {
-        return getProperty(kTISPropertyInputSourceID) as! String
+        property(kTISPropertyInputSourceID) as? String ?? ""
     }
 
     var name: String {
-        return getProperty(kTISPropertyLocalizedName) as! String
+        property(kTISPropertyLocalizedName) as? String ?? ""
     }
 
     var category: String {
-        return getProperty(kTISPropertyInputSourceCategory) as! String
+        property(kTISPropertyInputSourceCategory) as? String ?? ""
     }
 
     var isSelectable: Bool {
-        return getProperty(kTISPropertyInputSourceIsSelectCapable) as! Bool
-    }
-
-    var sourceLanguages: [String] {
-        return getProperty(kTISPropertyInputSourceLanguages) as! [String]
+        property(kTISPropertyInputSourceIsSelectCapable) as? Bool ?? false
     }
 
     var iconImageURL: URL? {
-        return getProperty(kTISPropertyIconImageURL) as! URL?
+        property(kTISPropertyIconImageURL) as? URL
     }
 
     var iconRef: IconRef? {
-        return OpaquePointer(TISGetInputSourceProperty(self, kTISPropertyIconRef)) as IconRef?
+        guard let raw = TISGetInputSourceProperty(self, kTISPropertyIconRef) else { return nil }
+        return OpaquePointer(raw)
     }
 }

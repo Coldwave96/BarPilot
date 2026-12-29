@@ -185,7 +185,6 @@
 "option.GB/s" = "GB/s";
 "option.left" = "向左";
 "option.right" = "向右";
-"option.center" = "居中";
 
 /* MARK: Item categories (ItemCatalog.swift) */
 
@@ -200,7 +199,7 @@
 
 "Escape" = "Esc";
 "Sends the Esc key (always left-aligned by the app)." = "发送 Esc 键（应用始终将其放在左侧）。";
-"Sends the forward-delete key. Not listed in the README, but the decoder accepts it." = "发送向前删除键。README 中未列出，但解析器支持此类型。";
+"Sends the forward-delete key." = "发送向前删除键。";
 "Exit Touch Bar" = "退出触控栏";
 "Dismisses BarPilot's Touch Bar." = "关闭 BarPilot 的触控栏。";
 "Brightness Down" = "调低亮度";
@@ -250,9 +249,7 @@
 "Currency Rate" = "汇率";
 "Shows an exchange rate (Coinbase)." = "显示汇率（Coinbase）。";
 "Weather" = "天气";
-"Shows the local weather (OpenWeatherMap)." = "显示本地天气（OpenWeatherMap）。";
-"Yandex Weather" = "Yandex 天气";
-"Experimental: weather from Yandex; tap opens the forecast." = "实验性：来自 Yandex 的天气；轻点打开天气预报。";
+"Shows the local weather (Open-Meteo by default; optional OpenWeatherMap API key)." = "显示本地天气（默认使用 Open-Meteo，无需密钥；可选 OpenWeatherMap API 密钥）。";
 "Dock" = "Dock";
 "Shows running apps; half-long tap opens, long tap kills." = "显示正在运行的应用；稍长按打开，长按强制退出。";
 "Pomodoro" = "番茄钟";
@@ -319,7 +316,7 @@
 "Temperature units." = "温度单位。";
 "Icons" = "图标";
 "API key" = "API 密钥";
-"Your OpenWeatherMap API key (required for weather updates)." = "你的 OpenWeatherMap API 密钥（获取天气更新时必填）。";
+"Optional OpenWeatherMap API key. Leave empty to use Open-Meteo (free, no key needed)." = "可选的 OpenWeatherMap API 密钥。留空则默认使用免费的 Open-Meteo（无需密钥）。";
 "Filter" = "过滤";
 "Regular expression; only matching app names are shown." = "正则表达式；仅显示名称匹配的应用。";
 "Auto resize" = "自动调整大小";
@@ -351,14 +348,6 @@
 "Optional shell script to run." = "可选：要运行的 Shell 脚本。";
 "Refresh interval" = "刷新间隔";
 "How often the value is updated." = "数值的更新频率。";
-"Text shown on the button." = "按钮上显示的文字。";
-"Width in points; omit for automatic." = "宽度（点）；留空则自动。";
-"Alignment" = "对齐";
-"Zone of the Touch Bar." = "所在的触控栏区域。";
-"Draws the button background." = "绘制按钮背景。";
-"Hex color, e.g. #FF0000." = "十六进制颜色，例如 #FF0000。";
-"Icon (resized to 24x24): base64 data or a file path." = "图标（缩放至 24x24）：base64 数据或文件路径。";
-"Regular expression on the bundle identifier; the item is shown only in matching apps." = "匹配 Bundle ID 的正则表达式；该项目仅在匹配的应用中显示。";
 
 /* MARK: Action types (ItemCatalog.swift) */
 
@@ -367,6 +356,9 @@
 "NX_KEYTYPE_* value, e.g. 0 = sound up, 1 = sound down, 7 = mute." = "NX_KEYTYPE_* 值，例如 0 = 调高音量，1 = 调低音量，7 = 静音。";
 "Key press" = "按键";
 "Virtual key code, e.g. 53 = Esc." = "虚拟键码，例如 53 = Esc。";
+"Key combo" = "组合键";
+"Modifiers" = "修饰键";
+"Modifier keys held together with the key." = "与按键同时按住的修饰键。";
 "AppleScript to run." = "要运行的 AppleScript。";
 "Executable" = "可执行文件";
 "Absolute path of the program." = "程序的绝对路径。";
@@ -415,6 +407,21 @@
 "iPad Display (Sidecar)" = "iPad 显示器（随航）";
 "iPad name" = "iPad 名称";
 "Search icons" = "搜索图标";
+"No icons are installed." = "未安装任何图标。";
+"No icons match “%@”." = "没有匹配“%@”的图标。";
+"System" = "系统";
+"Media" = "媒体";
+"General" = "通用";
+"Icon preview" = "图标预览";
+"Default icon preview" = "默认图标预览";
+"Image preview" = "图像预览";
+"Headphones" = "耳机";
+"Mouse" = "鼠标";
+"Keyboard" = "键盘";
+" (not connected)" = "（未连接）";
+"Choose AirPods" = "选择 AirPods";
+"Choose a device" = "选择设备";
+"Loading…" = "正在加载…";
 "Showing the default icon (%@). Choose another image to replace it." = "正在显示默认图标（%@）。选择其他图像即可替换。";
 "Icon…" = "图标…";
 "No external drive is connected." = "未连接外置磁盘。";

@@ -24,7 +24,6 @@ final class PreferencesViewModel: ObservableObject {
 
     let socketPath: String = StatusBusServer.defaultSocketPath
     @Published var copiedCommandFeedback = false
-    @Published var activePreviewState: PilotState?
 
     @Published var layoutFeedback: String?
 
@@ -51,8 +50,8 @@ final class PreferencesViewModel: ObservableObject {
         let trimmedSystemPrompt = systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
 
-        AppSettings.aiBaseURL = trimmedBaseURL.isEmpty ? "https://api.openai.com/v1" : trimmedBaseURL
-        AppSettings.aiModel = trimmedModel.isEmpty ? "gpt-4o-mini" : trimmedModel
+        AppSettings.aiBaseURL = trimmedBaseURL.isEmpty ? AppSettings.defaultAIBaseURL : trimmedBaseURL
+        AppSettings.aiModel = trimmedModel.isEmpty ? AppSettings.defaultAIModel : trimmedModel
         AppSettings.aiSystemPrompt = trimmedSystemPrompt
         baseURL = AppSettings.aiBaseURL
         model = AppSettings.aiModel
@@ -104,7 +103,8 @@ final class PreferencesViewModel: ObservableObject {
     }
 
     func copyTestCommand() {
-        let command = #"python3 -c 'import socket,os;s=socket.socket(socket.AF_UNIX);s.connect(os.path.expanduser("~/Library/Application Support/BarPilot/barpilot.sock"));s.sendall(b"{\"state\":\"working\",\"label\":\"Test\",\"ttl\":10}\n")'"#
+        let escapedPath = socketPath.replacingOccurrences(of: "'", with: "'\\''")
+        let command = "python3 -c 'import socket;s=socket.socket(socket.AF_UNIX);s.connect(\"\(escapedPath)\");s.sendall(b\"{\\\"state\\\":\\\"working\\\",\\\"label\\\":\\\"Test\\\",\\\"ttl\\\":10}\\n\")'"
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(command, forType: .string)
@@ -119,7 +119,6 @@ final class PreferencesViewModel: ObservableObject {
     }
 
     func previewPetState(_ state: PilotState) {
-        activePreviewState = state
         switch state {
         case .idle:
             StatusBusStore.shared.resetToIdle()
@@ -159,14 +158,19 @@ final class PreferencesViewModel: ObservableObject {
         do {
             try fm.createDirectory(atPath: appSupportDirectory, withIntermediateDirectories: true, attributes: nil)
             let backupPath = appSupportDirectory.appending("/items.backup.json")
+            let defaultData = try Data(contentsOf: URL(fileURLWithPath: bundledPath))
             if fm.fileExists(atPath: standardConfigPath) {
                 if fm.fileExists(atPath: backupPath) {
                     try fm.removeItem(atPath: backupPath)
                 }
                 try fm.copyItem(atPath: standardConfigPath, toPath: backupPath)
-                try fm.removeItem(atPath: standardConfigPath)
+                let handle = try FileHandle(forUpdating: AppPaths.standardPresetURL)
+                defer { try? handle.close() }
+                let previousSize = (try handle.readToEnd() ?? Data()).count
+                try PresetDocument.writeInPlace(defaultData, to: handle, previousSize: previousSize)
+            } else {
+                try defaultData.write(to: AppPaths.standardPresetURL)
             }
-            try fm.copyItem(atPath: bundledPath, toPath: standardConfigPath)
             TouchBarController.shared.reloadPreset(path: standardConfigPath)
             layoutFeedback = NSLocalizedString("Reset to default layout.", bundle: L10n.bundle, comment: "Preferences feedback")
         } catch {

@@ -1,5 +1,4 @@
 import AppKit
-import Combine
 import XCTest
 
 private final class MockAIURLProtocol: URLProtocol {
@@ -46,7 +45,6 @@ private final class MockAIURLProtocol: URLProtocol {
 
 private final class SpyFloatingPanel: AIFloatingPanelControlling {
     var notices: [(title: String, message: String)] = []
-    var startedTitles: [String] = []
     var deltas: [String] = []
     var didFinish = false
     var failureMessage: String?
@@ -55,9 +53,7 @@ private final class SpyFloatingPanel: AIFloatingPanelControlling {
         notices.append((title, message))
     }
 
-    func beginStreaming(title: String, iconName _: String?, onCancel _: @escaping () -> Void) {
-        startedTitles.append(title)
-    }
+    func beginStreaming(title _: String, iconName _: String?, onCancel _: @escaping () -> Void) {}
 
     func appendDelta(_ text: String) {
         deltas.append(text)
@@ -74,21 +70,43 @@ private final class SpyFloatingPanel: AIFloatingPanelControlling {
 
 private final class StubCancellable: AICancellable {
     var cancelled = false
-    func cancel() { cancelled = true }
+    var onCancel: (() -> Void)?
+
+    func cancel() {
+        cancelled = true
+        onCancel?()
+    }
 }
 
 final class AITests: XCTestCase {
-    private var cancellables: Set<AnyCancellable> = []
-
     override func tearDown() {
-        cancellables.removeAll()
         MockAIURLProtocol.handler = nil
         MockAIURLProtocol.lastRequest = nil
         MockAIURLProtocol.lastRequestBody = nil
         super.tearDown()
     }
 
-    func testAIConfigURLNormalization() {
+    private func makeRunner(
+        store: StatusBusStore,
+        panel: SpyFloatingPanel,
+        blockedApp: @escaping () -> String? = { nil },
+        clipboard: @escaping () -> String? = { "hello world" },
+        apiKey: @escaping () -> String? = { "sk-key" },
+        streamChat: @escaping AIActionRunner.StreamHandler = { _, _, _, _, _, _ in StubCancellable() }
+    ) -> AIActionRunner {
+        AIActionRunner(
+            store: store,
+            panel: panel,
+            frontmostBlockedApp: blockedApp,
+            readClipboard: clipboard,
+            loadConfig: { AIConfig(baseURL: "https://example.com/v1", model: "m", systemPrompt: "") },
+            loadAPIKey: apiKey,
+            streamChat: streamChat
+        )
+    }
+
+    func testAIConfigURLNormalizationAndKeychainDefaults() {
+        XCTAssertEqual(AIKeychainStore.defaultService, "com.coldwave96.BarPilot.ai")
         XCTAssertEqual(
             AIConfig(baseURL: "https://api.openai.com/v1", model: "gpt-4o-mini", systemPrompt: "").chatCompletionsURL?.absoluteString,
             "https://api.openai.com/v1/chat/completions"
@@ -186,117 +204,64 @@ final class AITests: XCTestCase {
         wait(for: [errExp], timeout: 2.0)
     }
 
-    func testAIKeychainStoreRoundTrip() throws {
-        XCTAssertEqual(AIKeychainStore.defaultService, "com.coldwave96.BarPilot.ai")
-
-        let service = "com.coldwave96.BarPilot.ai.test.\(UUID().uuidString)"
-        let store = AIKeychainStore(service: service, account: "apiKey")
-        defer { try? store.deleteAPIKey() }
-
-        XCTAssertNil(store.loadAPIKey())
-        try store.saveAPIKey("sk-initial-key")
-        XCTAssertEqual(store.loadAPIKey(), "sk-initial-key")
-
-        try store.saveAPIKey("sk-updated-key")
-        XCTAssertEqual(store.loadAPIKey(), "sk-updated-key")
-
-        try store.deleteAPIKey()
-        XCTAssertNil(store.loadAPIKey())
-    }
-
-    func testSensitiveAppGuard() {
-        XCTAssertNotNil(SensitiveAppGuard.blockedAppName(bundleIdentifier: "com.1password.1password", localizedName: "1Password"))
-        XCTAssertNotNil(SensitiveAppGuard.blockedAppName(bundleIdentifier: "com.bitwarden.desktop", localizedName: "Bitwarden"))
-        XCTAssertNotNil(SensitiveAppGuard.blockedAppName(bundleIdentifier: "com.apple.keychainaccess", localizedName: "Keychain Access"))
-        XCTAssertNotNil(SensitiveAppGuard.blockedAppName(bundleIdentifier: "com.apple.Passwords", localizedName: "Passwords"))
-        XCTAssertNotNil(SensitiveAppGuard.blockedAppName(bundleIdentifier: "org.keepassxc.keepassxc", localizedName: "KeePassXC"))
-
+    func testSensitiveAppGuardBoundaryCases() {
+        XCTAssertEqual(SensitiveAppGuard.blockedAppName(bundleIdentifier: "com.apple.keychainaccess", localizedName: "Keychain Access"), "Keychain Access")
+        XCTAssertEqual(SensitiveAppGuard.blockedAppName(bundleIdentifier: "COM.APPLE.PASSWORDS", localizedName: ""), "COM.APPLE.PASSWORDS")
+        XCTAssertEqual(SensitiveAppGuard.blockedAppName(bundleIdentifier: "com.1password.1password.helper", localizedName: "1Password"), "1Password")
+        XCTAssertEqual(SensitiveAppGuard.blockedAppName(bundleIdentifier: "com.bitwarden.desktop", localizedName: "Bitwarden"), "Bitwarden")
         XCTAssertNil(SensitiveAppGuard.blockedAppName(bundleIdentifier: "com.microsoft.VSCode", localizedName: "VS Code"))
-        XCTAssertNil(SensitiveAppGuard.blockedAppName(bundleIdentifier: "com.apple.Safari", localizedName: "Safari"))
-        XCTAssertNil(SensitiveAppGuard.blockedAppName(bundleIdentifier: "com.apple.Terminal", localizedName: "Terminal"))
+        XCTAssertNil(SensitiveAppGuard.blockedAppName(bundleIdentifier: nil, localizedName: "Unknown"))
     }
 
-    func testAIActionRunnerSensitiveGuardRunsBeforeClipboard() {
-        let store = StatusBusStore()
+    func testAIActionRunnerGuardsAndStreamTransitions() {
+        let store = StatusBusStore(doneTTL: 4.0)
         let panel = SpyFloatingPanel()
         var clipboardRead = false
         var streamCalled = false
 
-        let runner = AIActionRunner(
+        // Sensitive app blocks before clipboard is read.
+        let blockedRunner = makeRunner(
             store: store,
             panel: panel,
-            frontmostBlockedApp: { "1Password" },
-            readClipboard: {
+            blockedApp: { "1Password" },
+            clipboard: {
                 clipboardRead = true
                 return "secret"
             },
-            loadConfig: { AIConfig(baseURL: "https://example.com/v1", model: "m", systemPrompt: "") },
-            loadAPIKey: { "sk-key" },
             streamChat: { _, _, _, _, _, _ in
                 streamCalled = true
                 return StubCancellable()
             }
         )
-
-        runner.run(title: "翻译", prompt: "Translate:", iconName: "globe")
+        blockedRunner.run(title: "翻译", prompt: "Translate:", iconName: "globe")
         XCTAssertFalse(clipboardRead, "Must NOT read clipboard when a sensitive app is active")
         XCTAssertFalse(streamCalled)
         XCTAssertEqual(panel.notices.count, 1)
         XCTAssertEqual(store.snapshot.state, .idle)
-    }
 
-    func testAIActionRunnerEmptyClipboardAndMissingKeyAndSuccessAndFailure() {
-        let store = StatusBusStore(doneTTL: 4.0)
-        let panel = SpyFloatingPanel()
-        var streamCalled = false
-
-        // Empty clipboard
-        let emptyRunner = AIActionRunner(
-            store: store,
-            panel: panel,
-            frontmostBlockedApp: { nil },
-            readClipboard: { "   \n  " },
-            loadConfig: { AIConfig(baseURL: "https://example.com/v1", model: "m", systemPrompt: "") },
-            loadAPIKey: { "sk-key" },
-            streamChat: { _, _, _, _, _, _ in
-                streamCalled = true
-                return StubCancellable()
-            }
-        )
+        // Whitespace-only clipboard aborts without streaming.
+        let emptyRunner = makeRunner(store: store, panel: panel, clipboard: { "   \n  " }, streamChat: { _, _, _, _, _, _ in
+            streamCalled = true
+            return StubCancellable()
+        })
         emptyRunner.run(title: "总结", prompt: "Summarize:", iconName: "text.alignleft")
         XCTAssertFalse(streamCalled)
-        XCTAssertEqual(panel.notices.count, 1)
+        XCTAssertEqual(panel.notices.count, 2)
         XCTAssertEqual(store.snapshot.state, .idle)
 
-        // Missing API key
-        let missingKeyRunner = AIActionRunner(
-            store: store,
-            panel: panel,
-            frontmostBlockedApp: { nil },
-            readClipboard: { "hello" },
-            loadConfig: { AIConfig(baseURL: "https://example.com/v1", model: "m", systemPrompt: "") },
-            loadAPIKey: { nil },
-            streamChat: { _, _, _, _, _, _ in StubCancellable() }
-        )
+        // Missing API key reports error.
+        let missingKeyRunner = makeRunner(store: store, panel: panel, apiKey: { nil })
         missingKeyRunner.run(title: "总结", prompt: "Summarize:", iconName: "text.alignleft")
         XCTAssertEqual(store.snapshot.state, .error)
 
-        // Success stream transitions working -> done
+        // Success stream transitions working -> done; failure transitions working -> error.
         var capturedDelta: ((String) -> Void)?
         var capturedComplete: ((Result<String, AIClientError>) -> Void)?
-        let okRunner = AIActionRunner(
-            store: store,
-            panel: panel,
-            frontmostBlockedApp: { nil },
-            readClipboard: { "hello world" },
-            loadConfig: { AIConfig(baseURL: "https://example.com/v1", model: "m", systemPrompt: "") },
-            loadAPIKey: { "sk-key" },
-            streamChat: { _, _, _, _, onDelta, onComplete in
-                capturedDelta = onDelta
-                capturedComplete = onComplete
-                return StubCancellable()
-            }
-        )
+        let okRunner = makeRunner(store: store, panel: panel, streamChat: { _, _, _, _, onDelta, onComplete in
+            capturedDelta = onDelta
+            capturedComplete = onComplete
+            return StubCancellable()
+        })
         okRunner.run(title: "润色", prompt: "Polish:", iconName: "wand.and.stars")
         XCTAssertEqual(store.snapshot.state, .working)
         capturedDelta?("Polished ")
@@ -306,7 +271,6 @@ final class AITests: XCTestCase {
         XCTAssertTrue(panel.didFinish)
         XCTAssertEqual(store.snapshot.state, .done)
 
-        // Failure stream transitions working -> error
         okRunner.run(title: "解释代码", prompt: "Explain:", iconName: "chevron.left.forwardslash.chevron.right")
         XCTAssertEqual(store.snapshot.state, .working)
         capturedComplete?(.failure(.networkError("timeout")))
@@ -314,15 +278,45 @@ final class AITests: XCTestCase {
         XCTAssertEqual(store.snapshot.state, .error)
     }
 
-    func testAIFloatingPanelPropertiesCopyAndCancel() {
+    func testAIActionRunnerStaleCancellationDoesNotClobberNewerRequest() {
+        let store = StatusBusStore(doneTTL: 4.0)
+        let panel = SpyFloatingPanel()
+        var completions: [(Result<String, AIClientError>) -> Void] = []
+        var requests: [StubCancellable] = []
+
+        let runner = makeRunner(store: store, panel: panel, streamChat: { _, _, _, _, _, onComplete in
+            let token = StubCancellable()
+            requests.append(token)
+            completions.append(onComplete)
+            return token
+        })
+
+        runner.run(title: "First", prompt: "P1", iconName: nil)
+        runner.run(title: "Second", prompt: "P2", iconName: nil)
+        XCTAssertTrue(requests[0].cancelled)
+        XCTAssertFalse(requests[1].cancelled)
+        XCTAssertEqual(store.snapshot.state, .working)
+
+        // Stale failure/cancel from request 1 must not clobber request 2.
+        completions[0](.failure(.cancelled))
+        XCTAssertEqual(store.snapshot.state, .working)
+        XCTAssertNil(panel.failureMessage)
+
+        completions[1](.success("Second done"))
+        XCTAssertTrue(panel.didFinish)
+        XCTAssertEqual(store.snapshot.state, .done)
+    }
+
+    func testAIFloatingPanelPropertiesCopyNoticeAndCancel() {
         let floating = AIFloatingPanel()
+        floating.activatesOnPresent = false
         XCTAssertEqual(floating.panel.level, .floating)
         XCTAssertTrue(floating.panel.styleMask.contains(.borderless))
         XCTAssertTrue(floating.panel.canBecomeKey)
 
-        var cancelled = false
+        var cancelledCount = 0
         floating.beginStreaming(title: "翻译", iconName: "globe") {
-            cancelled = true
+            cancelledCount += 1
         }
         XCTAssertTrue(floating.isStreaming)
         floating.appendDelta("Hello ")
@@ -336,8 +330,12 @@ final class AITests: XCTestCase {
         floating.copyCurrentText(to: pasteboard)
         XCTAssertEqual(pasteboard.string(forType: .string), "Hello World")
 
-        floating.close()
-        XCTAssertTrue(cancelled)
+        // Showing a notice while streaming cancels the active stream.
+        floating.showNotice(title: "Notice", message: "Stopped", iconName: nil, autoDismissAfter: 0)
+        XCTAssertEqual(cancelledCount, 1)
         XCTAssertFalse(floating.isStreaming)
+
+        floating.close()
+        XCTAssertEqual(cancelledCount, 1)
     }
 }

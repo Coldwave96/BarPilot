@@ -27,26 +27,11 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 */
 
-/*
- todo:
-
- - don't add useless "reset" escape codes to the string in
-   -ansiEscapedStringWithAttributedString:
-
- */
-
-
-
 #import "AMR_ANSIEscapeHelper.h"
 
 
 // the CSI (Control Sequence Initiator) -- i.e. "escape sequence prefix".
-// (add your own CSI:Miami joke here)
 #define kANSIEscapeCSI          @"\033["
-
-// the end byte of an SGR (Select Graphic Rendition)
-// ANSI Escape Sequence
-#define kANSIEscapeSGREnd       @"m"
 
 
 // color definition helper macros
@@ -95,9 +80,6 @@ THE SOFTWARE.
 #define kDefaultFontSize [NSFont systemFontOfSize:NSFont.systemFontSize]
 #define kDefaultForegroundColor NSColor.blackColor
 
-// minimum weight for an NSFont for it to be considered bold
-#define kBoldFontMinWeight          9
-
 
 @implementation AMR_ANSIEscapeHelper
 
@@ -140,90 +122,6 @@ THE SOFTWARE.
 }
 
 
-
-- (NSString*) ansiEscapedStringWithAttributedString:(NSAttributedString*)aAttributedString
-{
-    NSMutableArray *codesAndLocations = [NSMutableArray array];
-
-    NSArray *attrNames = @[
-                          NSFontAttributeName, NSForegroundColorAttributeName,
-                          NSBackgroundColorAttributeName, NSUnderlineStyleAttributeName,
-                          ];
-
-    for (NSString *thisAttrName in attrNames)
-    {
-        NSRange limitRange = NSMakeRange(0, aAttributedString.length);
-        id attributeValue;
-        NSRange effectiveRange;
-
-        while (limitRange.length > 0)
-        {
-            attributeValue = [aAttributedString
-                              attribute:thisAttrName
-                              atIndex:limitRange.location
-                              longestEffectiveRange:&effectiveRange
-                              inRange:limitRange
-                              ];
-
-            AMR_SGRCode thisSGRCode = AMR_SGRCodeNoneOrInvalid;
-
-            if ([thisAttrName isEqualToString:NSForegroundColorAttributeName])
-            {
-                if (attributeValue != nil)
-                    thisSGRCode = [self closestSGRCodeForColor:attributeValue isForegroundColor:YES];
-                else
-                    thisSGRCode = AMR_SGRCodeFgReset;
-            }
-            else if ([thisAttrName isEqualToString:NSBackgroundColorAttributeName])
-            {
-                if (attributeValue != nil)
-                    thisSGRCode = [self closestSGRCodeForColor:attributeValue isForegroundColor:NO];
-                else
-                    thisSGRCode = AMR_SGRCodeBgReset;
-            }
-            else if ([thisAttrName isEqualToString:NSFontAttributeName])
-            {
-                // we currently only use NSFontAttributeName for bolding so
-                // here we assume that the formatting "type" in ANSI SGR
-                // terms is indeed intensity
-                if (attributeValue != nil)
-                    thisSGRCode = ([NSFontManager.sharedFontManager weightOfFont:attributeValue] >= kBoldFontMinWeight)
-                                    ? AMR_SGRCodeIntensityBold : AMR_SGRCodeIntensityNormal;
-                else
-                    thisSGRCode = AMR_SGRCodeIntensityNormal;
-            }
-            else if ([thisAttrName isEqualToString:NSUnderlineStyleAttributeName])
-            {
-                if (attributeValue != nil)
-                {
-                    if ([attributeValue intValue] == NSUnderlineStyleSingle)
-                        thisSGRCode = AMR_SGRCodeUnderlineSingle;
-                    else if ([attributeValue intValue] == NSUnderlineStyleDouble)
-                        thisSGRCode = AMR_SGRCodeUnderlineDouble;
-                    else
-                        thisSGRCode = AMR_SGRCodeUnderlineNone;
-                }
-                else
-                    thisSGRCode = AMR_SGRCodeUnderlineNone;
-            }
-
-            if (thisSGRCode != AMR_SGRCodeNoneOrInvalid)
-            {
-                [codesAndLocations addObject: @{
-                           kAMRCodeDictKey_code: @(thisSGRCode),
-                       kAMRCodeDictKey_location: @(effectiveRange.location),
-                 }];
-            }
-
-            limitRange = NSMakeRange(NSMaxRange(effectiveRange),
-                                     NSMaxRange(limitRange) - NSMaxRange(effectiveRange));
-        }
-    }
-
-    return [self ansiEscapedStringWithCodesAndLocations:codesAndLocations cleanString:aAttributedString.string];
-}
-
-
 - (NSArray*) escapeCodesForString:(NSString*)aString cleanString:(NSString**)aCleanString
 {
     if (aString == nil)
@@ -235,7 +133,7 @@ THE SOFTWARE.
         return @[];
     }
 
-    NSString *cleanString = @"";
+    NSMutableString *cleanString = [NSMutableString stringWithCapacity:aString.length];
 
     // find all escape sequence codes from aString and put them in this array
     // along with their start locations within the "clean" version of aString
@@ -308,7 +206,7 @@ THE SOFTWARE.
 
             NSUInteger thisCoveredLength = thisEscapeSequenceRange.location-searchRange.location;
             if (thisCoveredLength > 0)
-                cleanString = [cleanString stringByAppendingString:[aString substringWithRange:NSMakeRange(searchRange.location, thisCoveredLength)]];
+                [cleanString appendString:[aString substringWithRange:NSMakeRange(searchRange.location, thisCoveredLength)]];
 
             coveredLength += thisCoveredLength;
             searchRange.location = NSMaxRange(thisEscapeSequenceRange);
@@ -318,51 +216,11 @@ THE SOFTWARE.
     while(thisEscapeSequenceRange.location != NSNotFound);
 
     if (searchRange.length > 0)
-        cleanString = [cleanString stringByAppendingString:[aString substringWithRange:searchRange]];
+        [cleanString appendString:[aString substringWithRange:searchRange]];
 
     if (aCleanString)
         *aCleanString = cleanString;
     return formatCodes;
-}
-
-
-
-
-- (NSString*) ansiEscapedStringWithCodesAndLocations:(NSArray*)aCodesArray cleanString:(NSString*)aCleanString
-{
-    NSMutableString* retStr = [NSMutableString stringWithCapacity:aCleanString.length];
-
-    NSSortDescriptor *sortDescriptor = [[NSSortDescriptor alloc] initWithKey:kAMRCodeDictKey_location ascending:YES];
-    NSArray *codesArray = [aCodesArray sortedArrayUsingDescriptors:@[sortDescriptor]];
-
-    NSUInteger aCleanStringIndex = 0;
-    NSUInteger aCleanStringLength = aCleanString.length;
-    for (NSDictionary *thisCodeDict in codesArray)
-    {
-        if (!(  thisCodeDict[kAMRCodeDictKey_code] &&
-                thisCodeDict[kAMRCodeDictKey_location]
-            ))
-            continue;
-
-        AMR_SGRCode thisCode = [thisCodeDict[kAMRCodeDictKey_code] unsignedIntValue];
-        NSUInteger formattingRunStartLocation = [thisCodeDict[kAMRCodeDictKey_location] unsignedIntegerValue];
-
-        if (formattingRunStartLocation > aCleanStringLength)
-            continue;
-
-        if (aCleanStringIndex < formattingRunStartLocation)
-            [retStr appendString:[aCleanString substringWithRange:NSMakeRange(aCleanStringIndex, formattingRunStartLocation-aCleanStringIndex)]];
-        [retStr appendFormat:@"%@%d%@", kANSIEscapeCSI, thisCode, kANSIEscapeSGREnd];
-
-        aCleanStringIndex = formattingRunStartLocation;
-    }
-
-    if (aCleanStringIndex < aCleanStringLength)
-        [retStr appendString:[aCleanString substringFromIndex:aCleanStringIndex]];
-
-    [retStr appendFormat:@"%@%d%@", kANSIEscapeCSI, AMR_SGRCodeAllReset, kANSIEscapeSGREnd];
-
-    return retStr;
 }
 
 
@@ -500,14 +358,16 @@ THE SOFTWARE.
                 break;
             case AMR_SGRCodeIntensityBold:
                 {
-                NSFont *boldFont = [NSFontManager.sharedFontManager convertFont:self.font toHaveTrait:NSBoldFontMask];
+                NSFont *baseFont = self.font ?: kDefaultFontSize;
+                NSFont *boldFont = [NSFontManager.sharedFontManager convertFont:baseFont toHaveTrait:NSBoldFontMask];
                 thisAttributeValue = boldFont;
                 }
                 break;
             case AMR_SGRCodeIntensityNormal:
             case AMR_SGRCodeIntensityFaint:
                 {
-                NSFont *unboldFont = [NSFontManager.sharedFontManager convertFont:self.font toHaveTrait:NSUnboldFontMask];
+                NSFont *baseFont = self.font ?: kDefaultFontSize;
+                NSFont *unboldFont = [NSFontManager.sharedFontManager convertFont:baseFont toHaveTrait:NSUnboldFontMask];
                 thisAttributeValue = unboldFont;
                 }
                 break;
@@ -738,260 +598,6 @@ THE SOFTWARE.
 
     return kDefaultANSIColorFgBlack;
 }
-
-
-- (AMR_SGRCode) AMR_SGRCodeForColor:(NSColor*)aColor isForegroundColor:(BOOL)aForeground
-{
-    if (self.ansiColors)
-    {
-        NSArray *codesForGivenColor = [self.ansiColors allKeysForObject:aColor];
-
-        if (codesForGivenColor != nil && 0 < codesForGivenColor.count)
-        {
-            for (NSNumber *thisCode in codesForGivenColor)
-            {
-                BOOL thisIsForegroundColor = (thisCode.intValue < 40);
-                if (aForeground == thisIsForegroundColor)
-                    return thisCode.intValue;
-            }
-        }
-    }
-
-    if (aForeground)
-    {
-        if ([aColor isEqual:kDefaultANSIColorFgBlack])
-            return AMR_SGRCodeFgBlack;
-        else if ([aColor isEqual:kDefaultANSIColorFgRed])
-            return AMR_SGRCodeFgRed;
-        else if ([aColor isEqual:kDefaultANSIColorFgGreen])
-            return AMR_SGRCodeFgGreen;
-        else if ([aColor isEqual:kDefaultANSIColorFgYellow])
-            return AMR_SGRCodeFgYellow;
-        else if ([aColor isEqual:kDefaultANSIColorFgBlue])
-            return AMR_SGRCodeFgBlue;
-        else if ([aColor isEqual:kDefaultANSIColorFgMagenta])
-            return AMR_SGRCodeFgMagenta;
-        else if ([aColor isEqual:kDefaultANSIColorFgCyan])
-            return AMR_SGRCodeFgCyan;
-        else if ([aColor isEqual:kDefaultANSIColorFgWhite])
-            return AMR_SGRCodeFgWhite;
-        else if ([aColor isEqual:kDefaultANSIColorFgBrightBlack])
-            return AMR_SGRCodeFgBrightBlack;
-        else if ([aColor isEqual:kDefaultANSIColorFgBrightRed])
-            return AMR_SGRCodeFgBrightRed;
-        else if ([aColor isEqual:kDefaultANSIColorFgBrightGreen])
-            return AMR_SGRCodeFgBrightGreen;
-        else if ([aColor isEqual:kDefaultANSIColorFgBrightYellow])
-            return AMR_SGRCodeFgBrightYellow;
-        else if ([aColor isEqual:kDefaultANSIColorFgBrightBlue])
-            return AMR_SGRCodeFgBrightBlue;
-        else if ([aColor isEqual:kDefaultANSIColorFgBrightMagenta])
-            return AMR_SGRCodeFgBrightMagenta;
-        else if ([aColor isEqual:kDefaultANSIColorFgBrightCyan])
-            return AMR_SGRCodeFgBrightCyan;
-        else if ([aColor isEqual:kDefaultANSIColorFgBrightWhite])
-            return AMR_SGRCodeFgBrightWhite;
-    }
-    else
-    {
-        if ([aColor isEqual:kDefaultANSIColorBgBlack])
-            return AMR_SGRCodeBgBlack;
-        else if ([aColor isEqual:kDefaultANSIColorBgRed])
-            return AMR_SGRCodeBgRed;
-        else if ([aColor isEqual:kDefaultANSIColorBgGreen])
-            return AMR_SGRCodeBgGreen;
-        else if ([aColor isEqual:kDefaultANSIColorBgYellow])
-            return AMR_SGRCodeBgYellow;
-        else if ([aColor isEqual:kDefaultANSIColorBgBlue])
-            return AMR_SGRCodeBgBlue;
-        else if ([aColor isEqual:kDefaultANSIColorBgMagenta])
-            return AMR_SGRCodeBgMagenta;
-        else if ([aColor isEqual:kDefaultANSIColorBgCyan])
-            return AMR_SGRCodeBgCyan;
-        else if ([aColor isEqual:kDefaultANSIColorBgWhite])
-            return AMR_SGRCodeBgWhite;
-        else if ([aColor isEqual:kDefaultANSIColorBgBrightBlack])
-            return AMR_SGRCodeBgBrightBlack;
-        else if ([aColor isEqual:kDefaultANSIColorBgBrightRed])
-            return AMR_SGRCodeBgBrightRed;
-        else if ([aColor isEqual:kDefaultANSIColorBgBrightGreen])
-            return AMR_SGRCodeBgBrightGreen;
-        else if ([aColor isEqual:kDefaultANSIColorBgBrightYellow])
-            return AMR_SGRCodeBgBrightYellow;
-        else if ([aColor isEqual:kDefaultANSIColorBgBrightBlue])
-            return AMR_SGRCodeBgBrightBlue;
-        else if ([aColor isEqual:kDefaultANSIColorBgBrightMagenta])
-            return AMR_SGRCodeBgBrightMagenta;
-        else if ([aColor isEqual:kDefaultANSIColorBgBrightCyan])
-            return AMR_SGRCodeBgBrightCyan;
-        else if ([aColor isEqual:kDefaultANSIColorBgBrightWhite])
-            return AMR_SGRCodeBgBrightWhite;
-    }
-
-    return AMR_SGRCodeNoneOrInvalid;
-}
-
-
-
-// helper struct typedef and a few functions for
-// -closestSGRCodeForColor:isForegroundColor:
-
-typedef struct {
-    CGFloat hue;
-    CGFloat saturation;
-    CGFloat brightness;
-} AMR_HSB;
-
-AMR_HSB makeHSB(CGFloat hue, CGFloat saturation, CGFloat brightness)
-{
-    AMR_HSB outHSB;
-    outHSB.hue = hue;
-    outHSB.saturation = saturation;
-    outHSB.brightness = brightness;
-    return outHSB;
-}
-
-AMR_HSB getHSBFromColor(NSColor *color)
-{
-    CGFloat hue = 0.0;
-    CGFloat saturation = 0.0;
-    CGFloat brightness = 0.0;
-    [[color colorUsingColorSpace:[NSColorSpace genericRGBColorSpace]] // replaces deprecated colorUsingColorSpaceName:NSCalibratedRGBColorSpace (generic RGB is its modern equivalent)
-        getHue:&hue
-        saturation:&saturation
-        brightness:&brightness
-        alpha:NULL
-        ];
-    return makeHSB(hue, saturation, brightness);
-}
-
-BOOL floatsEqual(CGFloat first, CGFloat second, CGFloat maxAbsError)
-{
-    return (fabs(first-second)) < maxAbsError;
-}
-
-#define MAX_HUE_FLOAT_EQUALITY_ABS_ERROR 0.000001
-
-- (AMR_SGRCode) closestSGRCodeForColor:(NSColor *)color isForegroundColor:(BOOL)foreground
-{
-    if (color == nil)
-        return AMR_SGRCodeNoneOrInvalid;
-
-    AMR_SGRCode closestColorSGRCode = [self AMR_SGRCodeForColor:color isForegroundColor:foreground];
-    if (closestColorSGRCode != AMR_SGRCodeNoneOrInvalid)
-        return closestColorSGRCode;
-
-    AMR_HSB givenColorHSB = getHSBFromColor(color);
-
-    CGFloat closestColorHueDiff = FLT_MAX;
-    CGFloat closestColorSaturationDiff = FLT_MAX;
-    CGFloat closestColorBrightnessDiff = FLT_MAX;
-
-    // (background SGR codes are +10 from foreground ones:)
-    NSUInteger AMR_SGRCodeShift = (foreground)?0:10;
-    NSArray *ansiFgColorCodes = @[
-    @(AMR_SGRCodeFgBlack+AMR_SGRCodeShift),
-    @(AMR_SGRCodeFgRed+AMR_SGRCodeShift),
-    @(AMR_SGRCodeFgGreen+AMR_SGRCodeShift),
-    @(AMR_SGRCodeFgYellow+AMR_SGRCodeShift),
-    @(AMR_SGRCodeFgBlue+AMR_SGRCodeShift),
-    @(AMR_SGRCodeFgMagenta+AMR_SGRCodeShift),
-    @(AMR_SGRCodeFgCyan+AMR_SGRCodeShift),
-    @(AMR_SGRCodeFgWhite+AMR_SGRCodeShift),
-    @(AMR_SGRCodeFgBrightBlack+AMR_SGRCodeShift),
-    @(AMR_SGRCodeFgBrightRed+AMR_SGRCodeShift),
-    @(AMR_SGRCodeFgBrightGreen+AMR_SGRCodeShift),
-    @(AMR_SGRCodeFgBrightYellow+AMR_SGRCodeShift),
-    @(AMR_SGRCodeFgBrightBlue+AMR_SGRCodeShift),
-    @(AMR_SGRCodeFgBrightMagenta+AMR_SGRCodeShift),
-    @(AMR_SGRCodeFgBrightCyan+AMR_SGRCodeShift),
-    @(AMR_SGRCodeFgBrightWhite+AMR_SGRCodeShift),
-    ];
-    for (NSNumber *thisSGRCodeNumber in ansiFgColorCodes)
-    {
-        AMR_SGRCode thisSGRCode = thisSGRCodeNumber.intValue;
-        NSColor *thisColor = [self colorForSGRCode:thisSGRCode];
-
-        AMR_HSB thisColorHSB = getHSBFromColor(thisColor);
-
-        CGFloat hueDiff = fabs(givenColorHSB.hue - thisColorHSB.hue);
-        CGFloat saturationDiff = fabs(givenColorHSB.saturation - thisColorHSB.saturation);
-        CGFloat brightnessDiff = fabs(givenColorHSB.brightness - thisColorHSB.brightness);
-
-        // comparison depends on hue, saturation and brightness
-        // (strictly in that order):
-
-        if (!floatsEqual(hueDiff, closestColorHueDiff, MAX_HUE_FLOAT_EQUALITY_ABS_ERROR))
-        {
-            if (hueDiff > closestColorHueDiff)
-                continue;
-            closestColorSGRCode = thisSGRCode;
-            closestColorHueDiff = hueDiff;
-            closestColorSaturationDiff = saturationDiff;
-            closestColorBrightnessDiff = brightnessDiff;
-            continue;
-        }
-
-        if (!floatsEqual(saturationDiff, closestColorSaturationDiff, MAX_HUE_FLOAT_EQUALITY_ABS_ERROR))
-        {
-            if (saturationDiff > closestColorSaturationDiff)
-                continue;
-            closestColorSGRCode = thisSGRCode;
-            closestColorHueDiff = hueDiff;
-            closestColorSaturationDiff = saturationDiff;
-            closestColorBrightnessDiff = brightnessDiff;
-            continue;
-        }
-
-        if (!floatsEqual(brightnessDiff, closestColorBrightnessDiff, MAX_HUE_FLOAT_EQUALITY_ABS_ERROR))
-        {
-            if (brightnessDiff > closestColorBrightnessDiff)
-                continue;
-            closestColorSGRCode = thisSGRCode;
-            closestColorHueDiff = hueDiff;
-            closestColorSaturationDiff = saturationDiff;
-            closestColorBrightnessDiff = brightnessDiff;
-            continue;
-        }
-
-        // If hue (especially hue!), saturation and brightness diffs all
-        // are equal to some other color, we need to prefer one or the
-        // other so we'll select the more 'distinctive' color of the
-        // two (this is *very* subjective, obviously). I basically just
-        // looked at the hue chart, went through all the points between
-        // our main ANSI colors and decided which side the middle point
-        // would lean on. (e.g. the purple color that is exactly between
-        // the blue and magenta ANSI colors looks more magenta than
-        // blue to me so I put magenta higher than blue in the list
-        // below.)
-        //
-        // subjective ordering of colors from most to least 'distinctive':
-        long colorDistinctivenessOrder[6] = {
-            AMR_SGRCodeFgRed+AMR_SGRCodeShift,
-            AMR_SGRCodeFgMagenta+AMR_SGRCodeShift,
-            AMR_SGRCodeFgBlue+AMR_SGRCodeShift,
-            AMR_SGRCodeFgGreen+AMR_SGRCodeShift,
-            AMR_SGRCodeFgCyan+AMR_SGRCodeShift,
-            AMR_SGRCodeFgYellow+AMR_SGRCodeShift
-            };
-        for (int i = 0; i < 6; i++)
-        {
-            if (colorDistinctivenessOrder[i] == closestColorSGRCode)
-                break;
-            else if (colorDistinctivenessOrder[i] == thisSGRCode)
-            {
-                closestColorSGRCode = thisSGRCode;
-                closestColorHueDiff = hueDiff;
-                closestColorSaturationDiff = saturationDiff;
-                closestColorBrightnessDiff = brightnessDiff;
-            }
-        }
-    }
-
-    return closestColorSGRCode;
-}
-
-
 
 @end
 

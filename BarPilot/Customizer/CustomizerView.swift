@@ -22,7 +22,6 @@ extension View {
 extension PresetDocument {
     /// Validates and saves; returns a user-facing message on failure, nil on success.
     func saveReportingError() -> String? {
-        if let problem = validate() { return problem }
         do {
             try save()
             return nil
@@ -105,8 +104,8 @@ struct CustomizerView: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
                     .background(Color(NSColor.windowBackgroundColor))
+                Divider()
             }
-            Divider()
 
             if let loadError = document.loadError {
                 loadErrorView(loadError)
@@ -312,7 +311,7 @@ struct CustomizerView: View {
                     Menu("Move to") {
                         ForEach(PresetAlign.allCases) { align in
                             // The app forces Escape to the left (ItemsParsing "escape" parameters override "align").
-                            Button(align.title) { move(item, to: align) }.disabled(item.align == align || item.type == "escape")
+                            Button(align.title) { move(item, to: align) }.disabled(item.align == align || item.hasFixedAlign)
                         }
                     }
                 }

@@ -10,9 +10,6 @@ import Foundation
 
 enum SensitiveAppGuard {
     static let blockedBundleIdentifiers: Set<String> = [
-        "com.1password.1password",
-        "com.agilebits.onepassword7",
-        "com.agilebits.onepassword-osx",
         "com.bitwarden.desktop",
         "com.apple.keychainaccess",
         "com.apple.passwords",

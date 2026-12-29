@@ -6,15 +6,27 @@
 //  Copyright © 2018 Anton Palgunov. All rights reserved.
 //
 
+import CoreGraphics
 import Foundation
 
-protocol KeyPress {
-    var keyCode: CGKeyCode { get }
-    func send()
+private func postKeyEvent(keyCode: CGKeyCode, flags: CGEventFlags = []) {
+    let source = CGEventSource(stateID: .hidSystemState)
+    let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true)
+    let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
+    if !flags.isEmpty {
+        keyDown?.flags = flags
+        keyUp?.flags = flags
+    }
+    keyDown?.post(tap: .cghidEventTap)
+    keyUp?.post(tap: .cghidEventTap)
 }
 
-struct GenericKeyPress: KeyPress {
+struct GenericKeyPress {
     var keyCode: CGKeyCode
+
+    func send() {
+        postKeyEvent(keyCode: keyCode)
+    }
 }
 
 struct GenericKeyCombo {
@@ -22,7 +34,6 @@ struct GenericKeyCombo {
     var modifiers: [String]
 
     func send() {
-        let source = CGEventSource(stateID: .hidSystemState)
         let flags = modifiers.reduce(CGEventFlags()) { result, modifier in
             switch modifier.lowercased() {
             case "command": return result.union(.maskCommand)
@@ -32,28 +43,11 @@ struct GenericKeyCombo {
             default: return result
             }
         }
-        let keyDown = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: true)
-        let keyUp = CGEvent(keyboardEventSource: source, virtualKey: keyCode, keyDown: false)
-        keyDown?.flags = flags
-        keyUp?.flags = flags
-        keyDown?.post(tap: .cghidEventTap)
-        keyUp?.post(tap: .cghidEventTap)
-    }
-}
-
-extension KeyPress {
-    func send() {
-        let src = CGEventSource(stateID: .hidSystemState)
-        let keyDown = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: true)
-        let keyUp = CGEvent(keyboardEventSource: src, virtualKey: keyCode, keyDown: false)
-
-        let loc: CGEventTapLocation = .cghidEventTap
-        keyDown?.post(tap: loc)
-        keyUp?.post(tap: loc)
+        postKeyEvent(keyCode: keyCode, flags: flags)
     }
 }
 
 func HIDPostAuxKey(_ key: Int32) {
-    let key = UInt8(key)
-    MediaKeys.hidPostAuxKey(key)
+    guard let code = UInt8(exactly: key) else { return }
+    MediaKeys.hidPostAuxKey(code)
 }

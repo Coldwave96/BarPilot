@@ -249,6 +249,7 @@ enum BluetoothBattery {
             "com.apple.system.accpowersources.timeremaining",
         ]
         private var isRefreshing = false
+        private var needsRefresh = false
         private let queue = DispatchQueue(label: "BarPilot.bluetoothBattery", qos: .utility)
 
         /// Calls `onChange` on the main thread with the current devices now (if known) and after every refresh,
@@ -277,16 +278,23 @@ enum BluetoothBattery {
         /// One refresh 1 s after the last of a burst of notifications, not one per notification.
         private func refreshSoon() {
             pendingRefresh?.cancel()
-            let work = DispatchWorkItem { [weak self] in self?.refreshNow() }
+            let work = DispatchWorkItem { [weak self] in
+                self?.pendingRefresh = nil
+                self?.refreshNow()
+            }
             pendingRefresh = work
             DispatchQueue.main.asyncAfter(deadline: .now() + 1, execute: work)
         }
 
-        /// Reads the levels again off the main thread. A refresh already running is not started twice.
+        /// Reads the levels again off the main thread. A refresh already running coalesces follow-ups.
         /// Call on the main thread.
         func refreshNow() {
-            guard !isRefreshing else { return }
+            guard !isRefreshing else {
+                needsRefresh = true
+                return
+            }
             isRefreshing = true
+            needsRefresh = false
             queue.async { [weak self] in
                 let devices = BluetoothBattery.readDevices()
                 DispatchQueue.main.async {
@@ -302,6 +310,10 @@ enum BluetoothBattery {
                         self.notifyTokens.forEach { notify_cancel($0) }
                         self.notifyTokens = []
                         self.pendingRefresh?.cancel()
+                        self.pendingRefresh = nil
+                        self.needsRefresh = false
+                    } else if self.needsRefresh {
+                        self.refreshNow()
                     }
                 }
             }

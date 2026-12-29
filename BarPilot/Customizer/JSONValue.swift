@@ -204,11 +204,11 @@ extension JSONValue {
         }
     }
 
-    /// `.int`, or `.double` without fractional part.
+    /// `.int`, or `.double` without fractional part that fits in `Int`.
     var intValue: Int? {
         switch self {
-        case let .int(i): return Int(i)
-        case let .double(d) where d.rounded() == d: return Int(d)
+        case let .int(i): return Int(exactly: i)
+        case let .double(d): return Int(exactly: d)
         default: return nil
         }
     }

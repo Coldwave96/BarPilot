@@ -38,6 +38,10 @@ final class GroupBarItem: NSPopoverTouchBarItem, NSTouchBarDelegate, NSGestureRe
         didSet { iconButton?.view.setAccessibilityLabel(collapsedRepresentationLabel) }
     }
 
+    var resolvedIconImage: NSImage? {
+        iconImage ?? IconLibrary.image(named: "folder")
+    }
+
     private var iconButton: CustomButtonTouchBarItem?
 
     /// The open group, as one item laid out like the main bar (left, scrolling centre, right). One view spanning
@@ -54,14 +58,12 @@ final class GroupBarItem: NSPopoverTouchBarItem, NSTouchBarDelegate, NSGestureRe
         self.makeItem = makeItem
         self.showsIcon = showsIcon
         super.init(identifier: identifier)
-        popoverTouchBar.delegate = self
         updateCollapsedRepresentation()
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not supported") }
 
     /// For an icon group, replaces the system's titled button with an icon button that opens the group.
-    /// Set last: `CustomButtonTouchBarItem` builds a new view whenever its image or border changes.
     private func updateCollapsedRepresentation() {
         guard showsIcon else { return }
         let button: CustomButtonTouchBarItem
@@ -69,12 +71,12 @@ final class GroupBarItem: NSPopoverTouchBarItem, NSTouchBarDelegate, NSGestureRe
             button = existing
         } else {
             button = CustomButtonTouchBarItem(identifier: NSTouchBarItem.Identifier(identifier.rawValue + ".icon"), title: "")
+            button.isBordered = false
+            button.setWidth(value: 32)
             button.actions.append(ItemAction(trigger: .singleTap) { [weak self] in self?.showPopover(nil) })
             iconButton = button
         }
-        button.isBordered = false
-        button.image = iconImage ?? IconLibrary.image(named: "folder")
-        button.setWidth(value: 32)
+        button.image = resolvedIconImage
         button.view.setAccessibilityLabel(collapsedRepresentationLabel)
         collapsedRepresentation = button.view
     }

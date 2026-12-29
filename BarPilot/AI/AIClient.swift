@@ -163,6 +163,35 @@ final class AIClient {
         self.sessionConfiguration = sessionConfiguration
     }
 
+    private func makeRequest(
+        config: AIConfig,
+        apiKey: String,
+        body: [String: Any],
+        timeout: TimeInterval,
+        accept: String? = nil
+    ) -> Result<URLRequest, AIClientError> {
+        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedKey.isEmpty else { return .failure(.missingAPIKey) }
+        guard let endpoint = config.chatCompletionsURL else { return .failure(.invalidBaseURL) }
+        let trimmedModel = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmedModel.isEmpty else { return .failure(.missingModel) }
+
+        var payload = body
+        payload["model"] = trimmedModel
+        guard let bodyData = try? JSONSerialization.data(withJSONObject: payload) else {
+            return .failure(.networkError("Failed to encode request payload."))
+        }
+
+        var request = URLRequest(url: endpoint)
+        request.httpMethod = "POST"
+        request.timeoutInterval = timeout
+        request.setValue("Bearer \(trimmedKey)", forHTTPHeaderField: "Authorization")
+        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        if let accept { request.setValue(accept, forHTTPHeaderField: "Accept") }
+        request.httpBody = bodyData
+        return .success(request)
+    }
+
     @discardableResult
     func streamChat(
         config: AIConfig,
@@ -172,18 +201,6 @@ final class AIClient {
         onDelta: @escaping (String) -> Void,
         onComplete: @escaping (Result<String, AIClientError>) -> Void
     ) -> AICancellable {
-        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedKey.isEmpty else {
-            return ImmediateCompletion(error: .missingAPIKey, onComplete: onComplete)
-        }
-        guard let endpoint = config.chatCompletionsURL else {
-            return ImmediateCompletion(error: .invalidBaseURL, onComplete: onComplete)
-        }
-        let trimmedModel = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedModel.isEmpty else {
-            return ImmediateCompletion(error: .missingModel, onComplete: onComplete)
-        }
-
         var messages: [[String: String]] = []
         let systemPrompt = config.systemPrompt.trimmingCharacters(in: .whitespacesAndNewlines)
         if !systemPrompt.isEmpty {
@@ -193,22 +210,11 @@ final class AIClient {
         let userContent = trimmedPrompt.isEmpty ? inputText : "\(trimmedPrompt)\n\n\(inputText)"
         messages.append(["role": "user", "content": userContent])
 
-        let body: [String: Any] = [
-            "model": trimmedModel,
-            "stream": true,
-            "messages": messages,
-        ]
-        guard let bodyData = try? JSONSerialization.data(withJSONObject: body) else {
-            return ImmediateCompletion(error: .networkError("Failed to encode request payload."), onComplete: onComplete)
+        let request: URLRequest
+        switch makeRequest(config: config, apiKey: apiKey, body: ["stream": true, "messages": messages], timeout: 60, accept: "text/event-stream") {
+        case let .success(built): request = built
+        case let .failure(error): return ImmediateFailure(error: error, completion: onComplete)
         }
-
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 60
-        request.setValue("Bearer \(trimmedKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("text/event-stream", forHTTPHeaderField: "Accept")
-        request.httpBody = bodyData
 
         let streaming = StreamingRequest(
             request: request,
@@ -226,34 +232,16 @@ final class AIClient {
         apiKey: String,
         completion: @escaping (Result<Void, AIClientError>) -> Void
     ) -> AICancellable {
-        let trimmedKey = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedKey.isEmpty else {
-            return ImmediateVoidCompletion(error: .missingAPIKey, completion: completion)
-        }
-        guard let endpoint = config.chatCompletionsURL else {
-            return ImmediateVoidCompletion(error: .invalidBaseURL, completion: completion)
-        }
-        let trimmedModel = config.model.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !trimmedModel.isEmpty else {
-            return ImmediateVoidCompletion(error: .missingModel, completion: completion)
-        }
-
         let body: [String: Any] = [
-            "model": trimmedModel,
             "stream": false,
             "max_tokens": 1,
             "messages": [["role": "user", "content": "ping"]],
         ]
-        guard let bodyData = try? JSONSerialization.data(withJSONObject: body) else {
-            return ImmediateVoidCompletion(error: .networkError("Failed to encode request payload."), completion: completion)
+        let request: URLRequest
+        switch makeRequest(config: config, apiKey: apiKey, body: body, timeout: 20) {
+        case let .success(built): request = built
+        case let .failure(error): return ImmediateFailure(error: error, completion: completion)
         }
-
-        var request = URLRequest(url: endpoint)
-        request.httpMethod = "POST"
-        request.timeoutInterval = 20
-        request.setValue("Bearer \(trimmedKey)", forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = bodyData
 
         let session = URLSession(configuration: sessionConfiguration.copy() as! URLSessionConfiguration)
         let handle = TaskCancellable(session: session)
@@ -284,15 +272,8 @@ final class AIClient {
     }
 }
 
-private final class ImmediateCompletion: AICancellable {
-    init(error: AIClientError, onComplete: @escaping (Result<String, AIClientError>) -> Void) {
-        DispatchQueue.main.async { onComplete(.failure(error)) }
-    }
-    func cancel() {}
-}
-
-private final class ImmediateVoidCompletion: AICancellable {
-    init(error: AIClientError, completion: @escaping (Result<Void, AIClientError>) -> Void) {
+private final class ImmediateFailure<Value>: AICancellable {
+    init(error: AIClientError, completion: @escaping (Result<Value, AIClientError>) -> Void) {
         DispatchQueue.main.async { completion(.failure(error)) }
     }
     func cancel() {}
@@ -411,7 +392,7 @@ private final class StreamingRequest: NSObject, URLSessionDataDelegate, AICancel
             }
         }
         if sawDone {
-            finishSuccessfully()
+            finishSuccessfully(closeConnection: true)
         }
     }
 
@@ -456,7 +437,7 @@ private final class StreamingRequest: NSObject, URLSessionDataDelegate, AICancel
         finishSuccessfully()
     }
 
-    private func finishSuccessfully() {
+    private func finishSuccessfully(closeConnection: Bool = false) {
         lock.lock()
         guard !finished else {
             lock.unlock()
@@ -464,12 +445,18 @@ private final class StreamingRequest: NSObject, URLSessionDataDelegate, AICancel
         }
         finished = true
         let output = accumulated
+        let activeTask = task
         let activeSession = session
         session = nil
         task = nil
         lock.unlock()
 
-        activeSession?.finishTasksAndInvalidate()
+        if closeConnection {
+            activeTask?.cancel()
+            activeSession?.invalidateAndCancel()
+        } else {
+            activeSession?.finishTasksAndInvalidate()
+        }
         DispatchQueue.main.async {
             if output.isEmpty {
                 self.onComplete(.failure(.emptyResponse))

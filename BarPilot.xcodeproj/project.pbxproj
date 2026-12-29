@@ -29,6 +29,8 @@
 		CE08AC456AFF4FEA928C81B2 /* LivePreviewItemView.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE08AC456AFF4FEA928C81B1 /* LivePreviewItemView.swift */; };
 		CE08AC456AFF4FEA928C81D2 /* TouchBarPreviewSurface.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE08AC456AFF4FEA928C81D1 /* TouchBarPreviewSurface.swift */; };
 		1AE4DC202F7FECC64AC8E690 /* TouchBarPreviewView.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAB00FBA9B59026EA19F16B8 /* TouchBarPreviewView.swift */; };
+		CE08AC456AFF4FEA928C81E2 /* PresetItemHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE08AC456AFF4FEA928C81E1 /* PresetItemHelpers.swift */; };
+		CE08AC456AFF4FEA928C81F2 /* LivePreviewStrip.swift in Sources */ = {isa = PBXBuildFile; fileRef = CE08AC456AFF4FEA928C81F1 /* LivePreviewStrip.swift */; };
 		3FA7BA7E93956C8B0762AFF8 /* ItemInspectorView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B52BD5237AE951393B733BDB /* ItemInspectorView.swift */; };
 		3E14F98B9685E07C4807ADC0 /* ItemPaletteView.swift in Sources */ = {isa = PBXBuildFile; fileRef = F47FB48797B2FDBCDA65A4D0 /* ItemPaletteView.swift */; };
 		A1C000000000000000000005 /* IconPickerView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C000000000000000000004 /* IconPickerView.swift */; };
@@ -51,10 +53,7 @@
 		4E32BDEB8731D140671A941F /* PresetDocumentTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5EAC24569A23F3115ED9C7F4 /* PresetDocumentTests.swift */; };
 		1A10CA1E00000000000000A2 /* LocalizationTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 1A10CA1E00000000000000A1 /* LocalizationTests.swift */; };
 		36300E83209F040900B31C71 /* SupportHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0008E542080286C003AD4DD /* SupportHelpers.swift */; };
-		36300E8F20A2CF3400B31C71 /* AppleScriptDefinitionTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36300E8E20A2CF3400B31C71 /* AppleScriptDefinitionTests.swift */; };
-		36300E9120A2D2B200B31C71 /* BackgroundColorTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36300E9020A2D2B200B31C71 /* BackgroundColorTests.swift */; };
 		368EDDE720812A1D00E10953 /* ScrollViewItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 368EDDE620812A1D00E10953 /* ScrollViewItem.swift */; };
-		36A778BE20A6C27100B38714 /* GeneralExtensions.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36A778BD20A6C27100B38714 /* GeneralExtensions.swift */; };
 		36C2ECD7207B6DAE003CDA33 /* TimeTouchBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36C2ECD6207B6DAE003CDA33 /* TimeTouchBarItem.swift */; };
 		36C2ECD9207B74B4003CDA33 /* AppleScriptTouchBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36C2ECD8207B74B4003CDA33 /* AppleScriptTouchBarItem.swift */; };
 		36C2ECDB207C3FE7003CDA33 /* ItemsParsing.swift in Sources */ = {isa = PBXBuildFile; fileRef = 36C2ECDA207C3FE7003CDA33 /* ItemsParsing.swift */; };
@@ -65,7 +64,6 @@
 		4CC9FEDC22FDEA65001512EB /* AMR_ANSIEscapeHelper.m in Sources */ = {isa = PBXBuildFile; fileRef = 4CC9FEDB22FDEA65001512EB /* AMR_ANSIEscapeHelper.m */; };
 		4CDC6E5022FCA93F0069ADD4 /* ShellScriptTouchBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CDC6E4F22FCA93F0069ADD4 /* ShellScriptTouchBarItem.swift */; };
 		4CF222EB26CC00470025BDA7 /* CPUBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CF222EA26CC00470025BDA7 /* CPUBarItem.swift */; };
-		A1C0D3E42609202300000001 /* CodexBarItems.swift in Sources */ = {isa = PBXBuildFile; fileRef = A1C0D3E42609202300000002 /* CodexBarItems.swift */; };
 		B10000010000000000000002 /* StatusBus.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000001 /* StatusBus.swift */; };
 		B10000010000000000000003 /* StatusBus.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000010000000000000001 /* StatusBus.swift */; };
 		B10000020000000000000002 /* PilotPetRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000020000000000000001 /* PilotPetRenderer.swift */; };
@@ -89,12 +87,10 @@
 		B30000010000000000000002 /* PreferencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30000010000000000000001 /* PreferencesView.swift */; };
 		B30000020000000000000002 /* PreferencesWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30000020000000000000001 /* PreferencesWindowController.swift */; };
 		4CF222ED26CC43D50025BDA7 /* CPU.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CF222EC26CC43D40025BDA7 /* CPU.swift */; };
-		4CFF5E5C22E623DD00BFB1EE /* YandexWeatherBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CFF5E5B22E623DD00BFB1EE /* YandexWeatherBarItem.swift */; };
 		60173D3E20C0031B002C305F /* LaunchAtLoginController.m in Sources */ = {isa = PBXBuildFile; fileRef = 60173D3D20C0031B002C305F /* LaunchAtLoginController.m */; };
 		6027D1B92080E52A004FFDC7 /* BrightnessViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6027D1B72080E52A004FFDC7 /* BrightnessViewController.swift */; };
 		6027D1BA2080E52A004FFDC7 /* VolumeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6027D1B82080E52A004FFDC7 /* VolumeViewController.swift */; };
 		6042B6A72083E03A00C525C8 /* AppScrubberTouchBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6042B6A62083E03A00C525C8 /* AppScrubberTouchBarItem.swift */; };
-		6042B6AA2083E27000C525C8 /* DeprecatedCarbonAPI.c in Sources */ = {isa = PBXBuildFile; fileRef = 6042B6A92083E27000C525C8 /* DeprecatedCarbonAPI.c */; };
 		60669B4320AD8FA80074E817 /* GroupBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60669B4220AD8FA80074E817 /* GroupBarItem.swift */; };
 		607EEA4B2087835F009DA5F0 /* WeatherBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 607EEA4A2087835F009DA5F0 /* WeatherBarItem.swift */; };
 		607EEA4D2087A8DA009DA5F0 /* CurrencyBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 607EEA4C2087A8DA009DA5F0 /* CurrencyBarItem.swift */; };
@@ -124,7 +120,6 @@
 		B09EB1E4207C082000D5C1E0 /* HapticFeedback.swift in Sources */ = {isa = PBXBuildFile; fileRef = B09EB1E3207C082000D5C1E0 /* HapticFeedback.swift */; };
 		B09EB1E6207C0F8E00D5C1E0 /* MultitouchSupport.framework in Frameworks */ = {isa = PBXBuildFile; fileRef = B09EB1E5207C0F8E00D5C1E0 /* MultitouchSupport.framework */; };
 		B0A7E9AA205D6AA400EEF070 /* KeyPress.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0A7E9A9205D6AA400EEF070 /* KeyPress.swift */; };
-		B0F3112520C9E35F0076BB88 /* SupportNSTouchBar.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F3112420C9E35F0076BB88 /* SupportNSTouchBar.swift */; };
 		B0F54A7A2295AC7D00B4C509 /* DarkModeBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0F54A792295AC7D00B4C509 /* DarkModeBarItem.swift */; };
 		B0F8771A207AC1EA00D6E430 /* TouchBarSupport.m in Sources */ = {isa = PBXBuildFile; fileRef = B0F87719207AC1EA00D6E430 /* TouchBarSupport.m */; };
 		BAF5AB5724317B4300B04904 /* BasicView.swift in Sources */ = {isa = PBXBuildFile; fileRef = BAF5AB5624317B4300B04904 /* BasicView.swift */; };
@@ -155,6 +150,8 @@
 		CE08AC456AFF4FEA928C81B1 /* LivePreviewItemView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivePreviewItemView.swift; sourceTree = "<group>"; };
 		CE08AC456AFF4FEA928C81D1 /* TouchBarPreviewSurface.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TouchBarPreviewSurface.swift; sourceTree = "<group>"; };
 		FAB00FBA9B59026EA19F16B8 /* TouchBarPreviewView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TouchBarPreviewView.swift; sourceTree = "<group>"; };
+		CE08AC456AFF4FEA928C81E1 /* PresetItemHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresetItemHelpers.swift; sourceTree = "<group>"; };
+		CE08AC456AFF4FEA928C81F1 /* LivePreviewStrip.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivePreviewStrip.swift; sourceTree = "<group>"; };
 		B52BD5237AE951393B733BDB /* ItemInspectorView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemInspectorView.swift; sourceTree = "<group>"; };
 		F47FB48797B2FDBCDA65A4D0 /* ItemPaletteView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ItemPaletteView.swift; sourceTree = "<group>"; };
 		A1C000000000000000000004 /* IconPickerView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = IconPickerView.swift; sourceTree = "<group>"; };
@@ -168,10 +165,7 @@
 		CE08AC456AFF4FEA928C81C1 /* LivePreviewTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LivePreviewTests.swift; sourceTree = "<group>"; };
 		5EAC24569A23F3115ED9C7F4 /* PresetDocumentTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PresetDocumentTests.swift; sourceTree = "<group>"; };
 		1A10CA1E00000000000000A1 /* LocalizationTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizationTests.swift; sourceTree = "<group>"; };
-		36300E8E20A2CF3400B31C71 /* AppleScriptDefinitionTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleScriptDefinitionTests.swift; sourceTree = "<group>"; };
-		36300E9020A2D2B200B31C71 /* BackgroundColorTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = BackgroundColorTests.swift; sourceTree = "<group>"; };
 		368EDDE620812A1D00E10953 /* ScrollViewItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ScrollViewItem.swift; sourceTree = "<group>"; };
-		36A778BD20A6C27100B38714 /* GeneralExtensions.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GeneralExtensions.swift; sourceTree = "<group>"; };
 		36C2ECD2207B3B1D003CDA33 /* README.md */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = net.daringfireball.markdown; path = README.md; sourceTree = "<group>"; };
 		36C2ECD6207B6DAE003CDA33 /* TimeTouchBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TimeTouchBarItem.swift; sourceTree = "<group>"; };
 		36C2ECD8207B74B4003CDA33 /* AppleScriptTouchBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppleScriptTouchBarItem.swift; sourceTree = "<group>"; };
@@ -183,7 +177,6 @@
 		4CC9FEDB22FDEA65001512EB /* AMR_ANSIEscapeHelper.m */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.objc; path = AMR_ANSIEscapeHelper.m; sourceTree = "<group>"; };
 		4CDC6E4F22FCA93F0069ADD4 /* ShellScriptTouchBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ShellScriptTouchBarItem.swift; sourceTree = "<group>"; };
 		4CF222EA26CC00470025BDA7 /* CPUBarItem.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CPUBarItem.swift; sourceTree = "<group>"; };
-		A1C0D3E42609202300000002 /* CodexBarItems.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CodexBarItems.swift; sourceTree = "<group>"; };
 		B10000010000000000000001 /* StatusBus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBus.swift; sourceTree = "<group>"; };
 		B10000020000000000000001 /* PilotPetRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotPetRenderer.swift; sourceTree = "<group>"; };
 		B10000030000000000000001 /* PilotPetTouchBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotPetTouchBarItem.swift; sourceTree = "<group>"; };
@@ -199,14 +192,11 @@
 		B30000010000000000000001 /* PreferencesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesView.swift; sourceTree = "<group>"; };
 		B30000020000000000000001 /* PreferencesWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesWindowController.swift; sourceTree = "<group>"; };
 		4CF222EC26CC43D40025BDA7 /* CPU.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CPU.swift; sourceTree = "<group>"; };
-		4CFF5E5B22E623DD00BFB1EE /* YandexWeatherBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = YandexWeatherBarItem.swift; sourceTree = "<group>"; };
 		60173D3C20C0031B002C305F /* LaunchAtLoginController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LaunchAtLoginController.h; sourceTree = "<group>"; };
 		60173D3D20C0031B002C305F /* LaunchAtLoginController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LaunchAtLoginController.m; sourceTree = "<group>"; };
 		6027D1B72080E52A004FFDC7 /* BrightnessViewController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = BrightnessViewController.swift; sourceTree = "<group>"; };
 		6027D1B82080E52A004FFDC7 /* VolumeViewController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = VolumeViewController.swift; sourceTree = "<group>"; };
 		6042B6A62083E03A00C525C8 /* AppScrubberTouchBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppScrubberTouchBarItem.swift; sourceTree = "<group>"; };
-		6042B6A82083E1F500C525C8 /* DeprecatedCarbonAPI.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = DeprecatedCarbonAPI.h; sourceTree = "<group>"; };
-		6042B6A92083E27000C525C8 /* DeprecatedCarbonAPI.c */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = DeprecatedCarbonAPI.c; sourceTree = "<group>"; };
 		60669B4220AD8FA80074E817 /* GroupBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupBarItem.swift; sourceTree = "<group>"; };
 		607EEA4A2087835F009DA5F0 /* WeatherBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherBarItem.swift; sourceTree = "<group>"; };
 		607EEA4C2087A8DA009DA5F0 /* CurrencyBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrencyBarItem.swift; sourceTree = "<group>"; };
@@ -244,7 +234,6 @@
 		B09EB1E3207C082000D5C1E0 /* HapticFeedback.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = HapticFeedback.swift; sourceTree = "<group>"; };
 		B09EB1E5207C0F8E00D5C1E0 /* MultitouchSupport.framework */ = {isa = PBXFileReference; lastKnownFileType = wrapper.framework; name = MultitouchSupport.framework; path = ../../../../../System/Library/PrivateFrameworks/MultitouchSupport.framework; sourceTree = "<group>"; };
 		B0A7E9A9205D6AA400EEF070 /* KeyPress.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = KeyPress.swift; sourceTree = "<group>"; };
-		B0F3112420C9E35F0076BB88 /* SupportNSTouchBar.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportNSTouchBar.swift; sourceTree = "<group>"; };
 		B0F54A792295AC7D00B4C509 /* DarkModeBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DarkModeBarItem.swift; sourceTree = "<group>"; };
 		B0F87719207AC1EA00D6E430 /* TouchBarSupport.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = TouchBarSupport.m; sourceTree = "<group>"; };
 		B0F8771B207AC92700D6E430 /* TouchBarSupport.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = TouchBarSupport.h; sourceTree = "<group>"; };
@@ -285,8 +274,10 @@
 				DAA0EFF7C948C422834111CE /* CustomizerWindowController.swift */,
 				4129ED27D2C9B84ED40A9A03 /* CustomizerView.swift */,
 				CE08AC456AFF4FEA928C81B1 /* LivePreviewItemView.swift */,
+				CE08AC456AFF4FEA928C81F1 /* LivePreviewStrip.swift */,
 				CE08AC456AFF4FEA928C81D1 /* TouchBarPreviewSurface.swift */,
 				FAB00FBA9B59026EA19F16B8 /* TouchBarPreviewView.swift */,
+				CE08AC456AFF4FEA928C81E1 /* PresetItemHelpers.swift */,
 				B52BD5237AE951393B733BDB /* ItemInspectorView.swift */,
 				F47FB48797B2FDBCDA65A4D0 /* ItemPaletteView.swift */,
 				A1C000000000000000000004 /* IconPickerView.swift */,
@@ -364,8 +355,6 @@
 				14007C4049262EC719F21FD7 /* VolumeEjector.swift */,
 				BDF8E2FC66A68813F6C1A2CE /* TouchBarVisibility.swift */,
 				18C2734951E7D789941C6A70 /* BluetoothBattery.swift */,
-				36A778BD20A6C27100B38714 /* GeneralExtensions.swift */,
-				B0F3112420C9E35F0076BB88 /* SupportNSTouchBar.swift */,
 			);
 			path = BarPilot;
 			sourceTree = "<group>";
@@ -385,8 +374,6 @@
 				1A10CA1E00000000000000A1 /* LocalizationTests.swift */,
 				B082B267205C7D8000BC04DC /* Info.plist */,
 				D4D000012600000000000004 /* DnDTests.swift */,
-				36300E8E20A2CF3400B31C71 /* AppleScriptDefinitionTests.swift */,
-				36300E9020A2D2B200B31C71 /* BackgroundColorTests.swift */,
 				B10000040000000000000001 /* StatusBusTests.swift */,
 				B10000050000000000000001 /* PilotPetTests.swift */,
 				B20000070000000000000001 /* AITests.swift */,
@@ -424,8 +411,6 @@
 				B059D62A205F0E7D006E6B86 /* TouchBarPrivateApi-Bridging.h */,
 				B0F87719207AC1EA00D6E430 /* TouchBarSupport.m */,
 				B0F8771B207AC92700D6E430 /* TouchBarSupport.h */,
-				6042B6A82083E1F500C525C8 /* DeprecatedCarbonAPI.h */,
-				6042B6A92083E27000C525C8 /* DeprecatedCarbonAPI.c */,
 				60173D3C20C0031B002C305F /* LaunchAtLoginController.h */,
 				60173D3D20C0031B002C305F /* LaunchAtLoginController.m */,
 				B08173282135F128005D4908 /* CBBlueLightClient.h */,
@@ -444,7 +429,6 @@
 				446ED7527E6FC8D6579EEB61 /* EjectBarItem.swift */,
 				AE29A4CBDAF29E5501C21381 /* BluetoothBatteryBarItem.swift */,
 				4CF222EA26CC00470025BDA7 /* CPUBarItem.swift */,
-				A1C0D3E42609202300000002 /* CodexBarItems.swift */,
 				607EEA4C2087A8DA009DA5F0 /* CurrencyBarItem.swift */,
 				B081732B213739FE005D4908 /* DnDBarItem.swift */,
 				D4D000012600000000000001 /* DoNotDisturb.swift */,
@@ -460,7 +444,6 @@
 				36C2ECD6207B6DAE003CDA33 /* TimeTouchBarItem.swift */,
 				6027D1B82080E52A004FFDC7 /* VolumeViewController.swift */,
 				607EEA4A2087835F009DA5F0 /* WeatherBarItem.swift */,
-				4CFF5E5B22E623DD00BFB1EE /* YandexWeatherBarItem.swift */,
 				B08126F0217BE19000A98970 /* WidgetProtocol.swift */,
 				B0F54A792295AC7D00B4C509 /* DarkModeBarItem.swift */,
 				F29F6A2424BC7148004FF8E4 /* UpNextScrubberTouchBarItem.swift */,
@@ -590,7 +573,6 @@
 				B0F8771A207AC1EA00D6E430 /* TouchBarSupport.m in Sources */,
 				B08126F1217BE19000A98970 /* WidgetProtocol.swift in Sources */,
 				4CF222EB26CC00470025BDA7 /* CPUBarItem.swift in Sources */,
-				A1C0D3E42609202300000001 /* CodexBarItems.swift in Sources */,
 				B0008E552080286C003AD4DD /* SupportHelpers.swift in Sources */,
 				6042B6A72083E03A00C525C8 /* AppScrubberTouchBarItem.swift in Sources */,
 				BAF5AB5924317CAF00B04904 /* SwipeItem.swift in Sources */,
@@ -615,8 +597,10 @@
 				55E1A05AADC1FD71D5DD4E43 /* CustomizerWindowController.swift in Sources */,
 				4087FE550C538FBD12086A23 /* CustomizerView.swift in Sources */,
 				CE08AC456AFF4FEA928C81B2 /* LivePreviewItemView.swift in Sources */,
+				CE08AC456AFF4FEA928C81F2 /* LivePreviewStrip.swift in Sources */,
 				CE08AC456AFF4FEA928C81D2 /* TouchBarPreviewSurface.swift in Sources */,
 				1AE4DC202F7FECC64AC8E690 /* TouchBarPreviewView.swift in Sources */,
+				CE08AC456AFF4FEA928C81E2 /* PresetItemHelpers.swift in Sources */,
 				3FA7BA7E93956C8B0762AFF8 /* ItemInspectorView.swift in Sources */,
 				3E14F98B9685E07C4807ADC0 /* ItemPaletteView.swift in Sources */,
 				A1C000000000000000000005 /* IconPickerView.swift in Sources */,
@@ -630,14 +614,10 @@
 				4CDC6E5022FCA93F0069ADD4 /* ShellScriptTouchBarItem.swift in Sources */,
 				607EEA4B2087835F009DA5F0 /* WeatherBarItem.swift in Sources */,
 				F29F6A2524BC7148004FF8E4 /* UpNextScrubberTouchBarItem.swift in Sources */,
-				B0F3112520C9E35F0076BB88 /* SupportNSTouchBar.swift in Sources */,
-				4CFF5E5C22E623DD00BFB1EE /* YandexWeatherBarItem.swift in Sources */,
-				6042B6AA2083E27000C525C8 /* DeprecatedCarbonAPI.c in Sources */,
 				B09EB1E4207C082000D5C1E0 /* HapticFeedback.swift in Sources */,
 				B08173272135F02B005D4908 /* NightShiftBarItem.swift in Sources */,
 				36FEF872235A1CFC00A0ABCE /* AppSettings.swift in Sources */,
 				60F7D454208CC31400ABF5D2 /* InputSourceBarItem.swift in Sources */,
-				36A778BE20A6C27100B38714 /* GeneralExtensions.swift in Sources */,
 				60669B4320AD8FA80074E817 /* GroupBarItem.swift in Sources */,
 				36C2ECDB207C3FE7003CDA33 /* ItemsParsing.swift in Sources */,
 				B0A7E9AA205D6AA400EEF070 /* KeyPress.swift in Sources */,
@@ -662,9 +642,7 @@
 			buildActionMask = 2147483647;
 			files = (
 				1A10CA1E0000000000000003 /* Localization.swift in Sources */,
-				36300E9120A2D2B200B31C71 /* BackgroundColorTests.swift in Sources */,
 				F3C2D0000000000000000003 /* LocalizedText.swift in Sources */,
-				36300E8F20A2CF3400B31C71 /* AppleScriptDefinitionTests.swift in Sources */,
 				36C2ECDD207C723B003CDA33 /* ParseConfigTests.swift in Sources */,
 				F494E664C013CE23DEC76FE0 /* JSONValue.swift in Sources */,
 				D4D000012600000000000003 /* DoNotDisturb.swift in Sources */,

@@ -28,7 +28,7 @@ final class CustomizerWindowController: NSWindowController, NSWindowDelegate {
         self.preset = preset
         self.state = state ?? CustomizerState()
         let window = NSWindow(
-            contentRect: NSRect(x: 0, y: 0, width: 1000, height: 680),
+            contentRect: NSRect(x: 0, y: 0, width: 1200, height: 700),
             styleMask: [.titled, .closable, .miniaturizable, .resizable],
             backing: .buffered,
             defer: false
@@ -43,7 +43,6 @@ final class CustomizerWindowController: NSWindowController, NSWindowDelegate {
         window.title = NSLocalizedString("Customize Touch Bar", bundle: L10n.bundle, comment: "Customizer window title")
         window.contentViewController = makeContentController()
         window.contentMinSize = NSSize(width: 900, height: 560)
-        window.setContentSize(NSSize(width: 1200, height: 700))
         window.center()
         self.state.revertPreset = { [weak self] _ in self?.revertPreset() }
         // Set after sizing so a stored frame from a previous run wins over the defaults.
@@ -56,8 +55,10 @@ final class CustomizerWindowController: NSWindowController, NSWindowDelegate {
         window.delegate = self
 
         preset.$isDirty
+            .combineLatest(self.state.$advancedDraft)
+            .map { dirty, draft in dirty || draft != nil }
             .receive(on: DispatchQueue.main)
-            .sink { [weak window] dirty in window?.isDocumentEdited = dirty }
+            .sink { [weak window] edited in window?.isDocumentEdited = edited }
             .store(in: &cancellables)
     }
 
@@ -149,16 +150,23 @@ final class CustomizerWindowController: NSWindowController, NSWindowDelegate {
         return shared.confirmTermination()
     }
 
-    private func confirmTermination() -> NSApplication.TerminateReply {
-        guard preset.isDirty else { return .terminateNow }
-        show()
-
+    private func makeUnsavedChangesAlert(message: String) -> NSAlert {
         let alert = NSAlert()
-        alert.messageText = NSLocalizedString("Do you want to save the changes to your Touch Bar before quitting?", bundle: L10n.bundle, comment: "Quit alert")
+        alert.messageText = message
         alert.informativeText = NSLocalizedString("Your changes will be lost if you don’t save them.", bundle: L10n.bundle, comment: "Unsaved changes alert")
         alert.addButton(withTitle: NSLocalizedString("Save", bundle: L10n.bundle, comment: "Alert button"))
         alert.addButton(withTitle: NSLocalizedString("Don’t Save", bundle: L10n.bundle, comment: "Alert button"))
         alert.addButton(withTitle: NSLocalizedString("Cancel", bundle: L10n.bundle, comment: "Alert button"))
+        return alert
+    }
+
+    private func confirmTermination() -> NSApplication.TerminateReply {
+        guard state.hasDraft(in: preset) else { return .terminateNow }
+        show()
+
+        let alert = makeUnsavedChangesAlert(
+            message: NSLocalizedString("Do you want to save the changes to your Touch Bar before quitting?", bundle: L10n.bundle, comment: "Quit alert")
+        )
         // App-modal rather than a sheet: termination needs a synchronous answer.
         switch alert.runModal() {
         case .alertFirstButtonReturn:
@@ -175,14 +183,11 @@ final class CustomizerWindowController: NSWindowController, NSWindowDelegate {
     // MARK: NSWindowDelegate
 
     func windowShouldClose(_ sender: NSWindow) -> Bool {
-        guard preset.isDirty else { return true }
+        guard state.hasDraft(in: preset) else { return true }
 
-        let alert = NSAlert()
-        alert.messageText = NSLocalizedString("Do you want to save the changes to your Touch Bar?", bundle: L10n.bundle, comment: "Close window alert")
-        alert.informativeText = NSLocalizedString("Your changes will be lost if you don’t save them.", bundle: L10n.bundle, comment: "Unsaved changes alert")
-        alert.addButton(withTitle: NSLocalizedString("Save", bundle: L10n.bundle, comment: "Alert button"))
-        alert.addButton(withTitle: NSLocalizedString("Don’t Save", bundle: L10n.bundle, comment: "Alert button"))
-        alert.addButton(withTitle: NSLocalizedString("Cancel", bundle: L10n.bundle, comment: "Alert button"))
+        let alert = makeUnsavedChangesAlert(
+            message: NSLocalizedString("Do you want to save the changes to your Touch Bar?", bundle: L10n.bundle, comment: "Close window alert")
+        )
         alert.beginSheetModal(for: sender) { [weak self] response in
             guard let self = self else { return }
             switch response {
@@ -191,7 +196,7 @@ final class CustomizerWindowController: NSWindowController, NSWindowDelegate {
                 self.state.errorMessage = self.preset.saveReportingError()
                 if self.state.errorMessage == nil { sender.close() }
             case .alertSecondButtonReturn:
-                self.preset.revert()
+                self.revertPreset()
                 sender.close()
             default:
                 break

@@ -3,11 +3,11 @@
 
 Run from anywhere:  python3 -I assets/icons/build-assets.py [--check]
 
-- one <name>.imageset per manifest icon whose SVG exists (SVG copied, template + vector preserved)
-- imagesets of icons that are no longer in the manifest are removed
-- missing SVGs are reported (exit code stays 0: designers may still be drawing)
+- icons with a "systemSymbol" entry use native SF Symbols at runtime and need no SVG / imageset
+- one <name>.imageset per custom manifest icon whose SVG exists (SVG copied, template + vector preserved)
+- imagesets of icons no longer needing custom SVGs are removed automatically
 - idempotent: files are only rewritten when their content changes
-- --check: change nothing, exit 1 if the catalog is out of date
+- --check: change nothing, exit 1 if the catalog is out of date or shadowed SVGs remain
 """
 import json
 import shutil
@@ -32,8 +32,7 @@ def imageset_contents(name):
 
 
 def folder_contents():
-    # provides-namespace is true because the catalog already has imagesets named "cpu", "dnd-on", ...
-    # (legacy PNGs); the icons are addressed as "Icons/<name>".
+    # provides-namespace keeps bundled outline icons namespaced under "Icons/<name>".
     return dump({"info": INFO, "properties": {"provides-namespace": True}})
 
 
@@ -52,12 +51,13 @@ CHECK = "--check" in sys.argv
 
 def main():
     manifest = json.loads((ROOT / "manifest.json").read_text())
-    names = [icon["name"] for icon in manifest]
-    changes, missing = [], []
+    custom_names = [icon["name"] for icon in manifest if not icon.get("systemSymbol")]
+    symbol_names = [icon["name"] for icon in manifest if icon.get("systemSymbol")]
+    changes, missing, shadowed = [], [], []
 
     write_if_changed(CATALOG / "Contents.json", folder_contents(), changes)
     wanted = set()
-    for name in names:
+    for name in custom_names:
         svg = ROOT / (name + ".svg")
         if not svg.is_file():
             missing.append(name)
@@ -66,6 +66,11 @@ def main():
         target = CATALOG / (name + ".imageset")
         write_if_changed(target / (name + ".svg"), svg.read_bytes(), changes)
         write_if_changed(target / "Contents.json", imageset_contents(name), changes)
+
+    for name in symbol_names:
+        svg = ROOT / (name + ".svg")
+        if svg.is_file():
+            shadowed.append(name)
 
     if CATALOG.is_dir():
         # exFAT volumes create "._*" AppleDouble companions next to every file; they are not part of the catalog.
@@ -80,11 +85,22 @@ def main():
                 if not CHECK:
                     shutil.rmtree(entry)
 
-    print("%d of %d icons in catalog, %d missing SVG(s)%s" % (len(wanted), len(names), len(missing), ": " + ", ".join(missing) if missing else ""))
+    print(
+        "%d of %d custom SVG icons in catalog (%d SF Symbols), %d missing SVG(s)%s"
+        % (
+            len(wanted),
+            len(custom_names),
+            len(symbol_names),
+            len(missing),
+            ": " + ", ".join(missing) if missing else "",
+        )
+    )
+    if shadowed:
+        print("%d shadowed SVG(s) present: %s" % (len(shadowed), ", ".join(shadowed)))
     print("%d change(s)%s" % (len(changes), " needed" if CHECK else ""))
     for change in changes:
         print("  " + change)
-    return 1 if CHECK and changes else 0
+    return 1 if CHECK and (changes or shadowed) else 0
 
 
 if __name__ == "__main__":

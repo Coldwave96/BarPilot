@@ -53,7 +53,18 @@ final class AIFloatingPanel: AIFloatingPanelControlling {
     private let copyButton = NSButton(title: "", target: nil, action: nil)
     private let closeButton = NSButton(title: "", target: nil, action: nil)
 
-    private(set) var isStreaming = false
+    private enum PanelMode {
+        case notice, streaming, done, error
+    }
+
+    private static let bodyTextAttributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 13),
+        .foregroundColor: NSColor.labelColor,
+    ]
+
+    var activatesOnPresent = true
+    private var mode: PanelMode = .notice
+    var isStreaming: Bool { mode == .streaming }
     private var onCancel: (() -> Void)?
     private var autoDismissWorkItem: DispatchWorkItem?
     private var copiedResetWorkItem: DispatchWorkItem?
@@ -83,7 +94,8 @@ final class AIFloatingPanel: AIFloatingPanelControlling {
         setupUI()
 
         keyPanel.onReturnKey = { [weak self] in
-            self?.copyCurrentText()
+            guard let self, self.copyButton.isEnabled else { return }
+            self.copyCurrentText()
         }
         keyPanel.onEscapeKey = { [weak self] in
             self?.close()
@@ -136,7 +148,6 @@ final class AIFloatingPanel: AIFloatingPanelControlling {
         hintLabel.translatesAutoresizingMaskIntoConstraints = false
         hintLabel.font = NSFont.systemFont(ofSize: 10.5)
         hintLabel.textColor = .tertiaryLabelColor
-        hintLabel.stringValue = NSLocalizedString("↵ Copy · ⎋ Close", bundle: L10n.bundle, comment: "AI floating panel hint")
 
         copyButton.translatesAutoresizingMaskIntoConstraints = false
         copyButton.bezelStyle = .rounded
@@ -220,19 +231,43 @@ final class AIFloatingPanel: AIFloatingPanelControlling {
         copiedResetWorkItem = nil
     }
 
+    private func applyStatusForCurrentMode() {
+        switch mode {
+        case .notice:
+            statusLabel.stringValue = ""
+            statusLabel.textColor = .secondaryLabelColor
+        case .streaming:
+            statusLabel.stringValue = NSLocalizedString("Streaming…", bundle: L10n.bundle, comment: "AI floating panel status")
+            statusLabel.textColor = .secondaryLabelColor
+        case .done:
+            statusLabel.stringValue = NSLocalizedString("Done", bundle: L10n.bundle, comment: "AI floating panel status")
+            statusLabel.textColor = .systemGreen
+        case .error:
+            statusLabel.stringValue = NSLocalizedString("Error", bundle: L10n.bundle, comment: "AI floating panel status")
+            statusLabel.textColor = .systemRed
+        }
+    }
+
+    private func presentPanel(size: NSSize) {
+        positionBottomRight(size: size)
+        guard activatesOnPresent else { return }
+        panel.makeKeyAndOrderFront(nil)
+        NSApp.activate(ignoringOtherApps: true)
+    }
+
     func showNotice(title: String, message: String, iconName: String?, autoDismissAfter: TimeInterval = 3.0) {
         cancelTimers()
-        isStreaming = false
+        let prevCancel = isStreaming ? onCancel : nil
+        mode = .notice
         onCancel = nil
+        prevCancel?()
         refreshLocalizedButtons()
         setIcon(named: iconName ?? "exclamationmark.triangle")
         titleLabel.stringValue = title
-        statusLabel.stringValue = ""
+        applyStatusForCurrentMode()
         textView.string = message
         copyButton.isEnabled = false
-        positionBottomRight(size: noticeSize)
-        panel.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        presentPanel(size: noticeSize)
 
         if autoDismissAfter > 0 {
             let work = DispatchWorkItem { [weak self] in
@@ -245,28 +280,21 @@ final class AIFloatingPanel: AIFloatingPanelControlling {
 
     func beginStreaming(title: String, iconName: String?, onCancel: @escaping () -> Void) {
         cancelTimers()
-        self.isStreaming = true
+        mode = .streaming
         self.onCancel = onCancel
         refreshLocalizedButtons()
         setIcon(named: iconName)
         titleLabel.stringValue = title
-        statusLabel.stringValue = NSLocalizedString("Streaming…", bundle: L10n.bundle, comment: "AI floating panel status")
-        statusLabel.textColor = .secondaryLabelColor
+        applyStatusForCurrentMode()
         textView.string = ""
         copyButton.isEnabled = false
-        positionBottomRight(size: streamSize)
-        panel.makeKeyAndOrderFront(nil)
-        NSApp.activate(ignoringOtherApps: true)
+        presentPanel(size: streamSize)
     }
 
     func appendDelta(_ text: String) {
         guard !text.isEmpty else { return }
         if let storage = textView.textStorage {
-            let attrs: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: 13),
-                .foregroundColor: NSColor.labelColor,
-            ]
-            storage.append(NSAttributedString(string: text, attributes: attrs))
+            storage.append(NSAttributedString(string: text, attributes: Self.bodyTextAttributes))
         } else {
             textView.string.append(text)
         }
@@ -275,18 +303,16 @@ final class AIFloatingPanel: AIFloatingPanelControlling {
     }
 
     func finishStreaming() {
-        isStreaming = false
+        mode = .done
         onCancel = nil
-        statusLabel.stringValue = NSLocalizedString("Done", bundle: L10n.bundle, comment: "AI floating panel status")
-        statusLabel.textColor = .systemGreen
+        applyStatusForCurrentMode()
         copyButton.isEnabled = !textView.string.isEmpty
     }
 
     func failStreaming(message: String) {
-        isStreaming = false
+        mode = .error
         onCancel = nil
-        statusLabel.stringValue = NSLocalizedString("Error", bundle: L10n.bundle, comment: "AI floating panel status")
-        statusLabel.textColor = .systemRed
+        applyStatusForCurrentMode()
         if textView.string.isEmpty {
             textView.string = message
         } else {
@@ -313,11 +339,7 @@ final class AIFloatingPanel: AIFloatingPanelControlling {
         statusLabel.stringValue = NSLocalizedString("Copied", bundle: L10n.bundle, comment: "AI floating panel status")
         statusLabel.textColor = .controlAccentColor
         let work = DispatchWorkItem { [weak self] in
-            guard let self else { return }
-            self.statusLabel.stringValue = self.isStreaming
-                ? NSLocalizedString("Streaming…", bundle: L10n.bundle, comment: "AI floating panel status")
-                : NSLocalizedString("Done", bundle: L10n.bundle, comment: "AI floating panel status")
-            self.statusLabel.textColor = self.isStreaming ? .secondaryLabelColor : .systemGreen
+            self?.applyStatusForCurrentMode()
         }
         copiedResetWorkItem = work
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5, execute: work)
@@ -326,7 +348,7 @@ final class AIFloatingPanel: AIFloatingPanelControlling {
     func close() {
         cancelTimers()
         let cancelCallback = isStreaming ? onCancel : nil
-        isStreaming = false
+        mode = .notice
         onCancel = nil
         cancelCallback?()
         panel.orderOut(nil)

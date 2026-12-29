@@ -24,7 +24,6 @@ struct PreviewItemSnapshot {
     let title: String?
     let image: NSImage?
     let sliderValue: Double?
-    let picture: NSImage?
 }
 
 enum PreviewContextAction {
@@ -149,8 +148,8 @@ final class LivePreviewItemView: NSView, TouchBarPreviewObserver {
         return scroller == nil ? [view] : [view] + targets.map { $0.view }
     }
 
-    var isSliderType: Bool {
-        item.type == "volume" || item.type == "brightness"
+    private var isSliderType: Bool {
+        item.type == "volume" || item.type == "brightness" || item.type == "keyboardBrightness"
     }
 
     init(item: PresetItem, source: NSTouchBarItem?, isConditionalHidden: Bool = false, fallback: PreviewItemSnapshot? = nil) {
@@ -263,8 +262,8 @@ final class LivePreviewItemView: NSView, TouchBarPreviewObserver {
             title = button.title.isEmpty ? nil : button.title
             image = button.image
         } else if let group = source as? GroupBarItem {
-            title = group.collapsedRepresentationLabel.isEmpty ? nil : group.collapsedRepresentationLabel
-            image = group.collapsedRepresentationImage
+            title = group.showsIcon ? nil : (group.collapsedRepresentationLabel.isEmpty ? nil : group.collapsedRepresentationLabel)
+            image = group.showsIcon ? group.resolvedIconImage : group.collapsedRepresentationImage
         } else {
             title = fallbackSnapshot?.title
             image = fallbackSnapshot?.image
@@ -273,8 +272,7 @@ final class LivePreviewItemView: NSView, TouchBarPreviewObserver {
             width: preferredWidth,
             title: title,
             image: image,
-            sliderValue: slider?.doubleValue ?? fallbackSnapshot?.sliderValue,
-            picture: picture?.image ?? fallbackSnapshot?.picture
+            sliderValue: slider?.doubleValue ?? fallbackSnapshot?.sliderValue
         )
     }
 
@@ -296,7 +294,7 @@ final class LivePreviewItemView: NSView, TouchBarPreviewObserver {
 
     func previewNeedsDisplay() {
         guard connected, !updateQueued else { return }
-        if source is CodexTodayBarItem, window == nil || visibleRect.isEmpty { return }
+        if source is PilotPetTouchBarItem, window == nil || visibleRect.isEmpty { return }
         updateQueued = true
         DispatchQueue.main.async { [weak self] in
             guard let self, self.connected else { return }
@@ -422,7 +420,11 @@ final class LivePreviewItemView: NSView, TouchBarPreviewObserver {
             case let calendar as UpNextScrubberTouchBarItem:
                 contentWidth = showButtons(calendar.previewButtons, spacing: TouchBarMetrics.calendarSpacing)
             case let group as GroupBarItem:
-                contentWidth = showLabel(title: group.collapsedRepresentationLabel, image: group.collapsedRepresentationImage, bordered: true, backgroundColor: nil)
+                if group.showsIcon {
+                    contentWidth = max(32, showLabel(title: "", image: group.resolvedIconImage, bordered: false, backgroundColor: nil))
+                } else {
+                    contentWidth = showLabel(title: group.collapsedRepresentationLabel, image: group.collapsedRepresentationImage, bordered: true, backgroundColor: nil)
+                }
             case let widget? where widget.view is CustomSlider:
                 contentWidth = showSlider(widget.view as! CustomSlider)
             case let widget?:
@@ -488,9 +490,6 @@ final class LivePreviewItemView: NSView, TouchBarPreviewObserver {
         if item.type == "upnext" {
             return showDraftUpNext()
         }
-        if (item.type == "codexToday" || item.type == "codexQuota"), let cached = fallbackSnapshot?.picture {
-            return showCachedPicture(cached, width: fallbackSnapshot?.width ?? (item.type == "codexToday" ? 160 : 90))
-        }
 
         let background = item.json["background"]?.stringValue?.hexColor
         let bordered = PresetItem.showsBorder(in: item.json)
@@ -533,10 +532,6 @@ final class LivePreviewItemView: NSView, TouchBarPreviewObserver {
             return (configuredTitle ?? fallbackTitle ?? "ABC", customImage, 42)
         case "music":
             return (configuredTitle ?? fallbackTitle ?? item.typeDisplayName, customImage ?? symbol, 88)
-        case "codexToday":
-            return (configuredTitle ?? fallbackTitle ?? "Codex", customImage ?? symbol, 120)
-        case "codexQuota":
-            return (configuredTitle ?? fallbackTitle ?? "Quota", customImage ?? symbol, 80)
         case "pilotPet":
             return (configuredTitle ?? fallbackTitle ?? "25:00", customImage ?? symbol, PilotPetTouchBarItem.defaultWidth)
         case "aiAction":
@@ -574,7 +569,15 @@ final class LivePreviewItemView: NSView, TouchBarPreviewObserver {
     private func showDraftSlider() -> CGFloat {
         if slider == nil {
             resetFacesIfNeeded(keeping: nil)
-            let knob = item.resolvedImage
+            let defaultKnobName: String? = {
+                switch item.type {
+                case "volume": return "volume-up"
+                case "brightness": return "brightness-up"
+                case "keyboardBrightness": return "keyboard-light-up"
+                default: return nil
+                }
+            }()
+            let knob = item.resolvedImage ?? defaultKnobName.flatMap { IconLibrary.image(named: $0) }
             let mirror = knob.map(CustomSlider.init(knob:)) ?? CustomSlider()
             mirror.minValue = 0
             mirror.maxValue = 100
@@ -614,18 +617,6 @@ final class LivePreviewItemView: NSView, TouchBarPreviewObserver {
         let text = item.configuredTitle ?? fallbackSnapshot?.title ?? L10n.preview("14:00 · Event")
         let width = showLabel(title: text, image: icon, bordered: true, backgroundColor: item.json["background"]?.stringValue?.hexColor)
         return max(108, fallbackSnapshot?.width ?? width)
-    }
-
-    private func showCachedPicture(_ image: NSImage, width: CGFloat) -> CGFloat {
-        resetFacesIfNeeded(keeping: picture)
-        if picture == nil {
-            let mirror = NSImageView()
-            mirror.imageScaling = .scaleAxesIndependently
-            faces.addSubview(mirror)
-            picture = mirror
-        }
-        picture?.image = image
-        return max(48, width)
     }
 
     private func showGhostLabel(title: String, image: NSImage?) -> CGFloat {
@@ -793,7 +784,7 @@ final class LivePreviewItemView: NSView, TouchBarPreviewObserver {
         scroller.reflectScrolledClipView(scroller.contentView)
     }
 
-    func actionTarget(at point: NSPoint) -> NSTouchBarItem? {
+    private func actionTarget(at point: NSPoint) -> NSTouchBarItem? {
         guard scroller != nil else { return source }
         let local = faces.convert(point, from: self)
         return zip(buttons, targets).first { $0.0.frame.contains(local) }?.1
@@ -920,7 +911,7 @@ final class LivePreviewItemView: NSView, TouchBarPreviewObserver {
     }
 
     private func isTestable(_ target: NSTouchBarItem) -> Bool {
-        target is CustomButtonTouchBarItem || target is GroupBarItem || target is CodexTodayBarItem
+        target is CustomButtonTouchBarItem || target is GroupBarItem || target is PilotPetTouchBarItem
     }
 
     @objc private func handleMenuTest() {

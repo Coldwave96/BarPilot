@@ -1,43 +1,36 @@
 import AppKit
-import AVFoundation
-import Cocoa
+import AudioToolbox
 import CoreAudio
 
-class VolumeViewController: NSCustomTouchBarItem, TouchBarPreviewSource {
-    let previewChanges = PreviewChanges()
-    private(set) var sliderItem: CustomSlider!
+class VolumeViewController: SliderTouchBarItem {
     private var currentDeviceId: AudioObjectID = AudioObjectID(0)
 
     // CoreAudio removes a listener only when it gets the same block object back, so each listener is
-    // stored once instead of passing a method reference (a new block per call). The blocks capture self
-    // weakly: the previous method references retained the item, so every replaced item stayed alive and
-    // kept reacting to volume changes (116 instances after 1.5 h on an M1).
+    // stored once instead of passing a method reference (a new block per call).
     private var routeListener: AudioObjectPropertyListenerBlock?
     private var volumeListener: AudioObjectPropertyListenerBlock?
 
-    /// Setting the volume takes ~17 ms and the mute flag ~12 ms (median on an M1, p95 over 50 ms together),
-    /// which held the main thread on every slider movement. Values are applied on this queue instead, and
-    /// a drag only sends the newest value once the previous one is done.
+    /// Setting the volume and mute flag blocks CoreAudio for ~15–50 ms, so writes run on a serial
+    /// background queue and coalesce rapid slider drags.
     private let applyQueue = DispatchQueue(label: "com.coldwave96.BarPilot.volume")
     private var pendingVolume: Float32? // main thread
     private var isApplying = false // main thread
 
-    init(identifier: NSTouchBarItem.Identifier, image: NSImage? = nil) {
-        super.init(identifier: identifier)
+    private var routeAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwarePropertyDefaultOutputDevice,
+        mScope: kAudioObjectPropertyScopeGlobal,
+        mElement: kAudioObjectPropertyElementMain
+    )
 
-        if image == nil {
-            sliderItem = CustomSlider()
-        } else {
-            sliderItem = CustomSlider(knob: image!)
-        }
-        sliderItem.target = self
-        sliderItem.action = #selector(VolumeViewController.sliderValueChanged(_:))
-        sliderItem.minValue = 0.0
-        sliderItem.maxValue = 100.0
-        sliderItem.floatValue = getInputGain() * 100
+    private var volumeAddress = AudioObjectPropertyAddress(
+        mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
+        mScope: kAudioDevicePropertyScopeOutput,
+        mElement: kAudioObjectPropertyElementMain
+    )
 
-        view = sliderItem
-        sliderItem.applyDefaultTouchBarWidth()
+    override init(identifier: NSTouchBarItem.Identifier, image: NSImage? = nil) {
+        super.init(identifier: identifier, image: image)
+        sliderItem.floatValue = getOutputVolume() * 100
 
         routeListener = { [weak self] _, _ in DispatchQueue.main.async { self?.audioRouteChanged() } }
         volumeListener = { [weak self] _, _ in DispatchQueue.main.async { self?.showCurrentVolume() } }
@@ -47,15 +40,21 @@ class VolumeViewController: NSCustomTouchBarItem, TouchBarPreviewSource {
         addCurrentAudioVolumeChangedListener()
     }
 
-    private var routeAddress = AudioObjectPropertyAddress(
-        mSelector: kAudioHardwarePropertyDefaultOutputDevice,
-        mScope: kAudioObjectPropertyScopeGlobal,
-        mElement: kAudioObjectPropertyElementMain)
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
+    }
 
-    private var volumeAddress = AudioObjectPropertyAddress(
-        mSelector: kAudioHardwareServiceDeviceProperty_VirtualMainVolume,
-        mScope: kAudioDevicePropertyScopeOutput,
-        mElement: kAudioObjectPropertyElementMain)
+    deinit {
+        removeLastAudioVolumeChangeListener()
+        if let listener = routeListener {
+            AudioObjectRemovePropertyListenerBlock(AudioObjectID(bitPattern: kAudioObjectSystemObject), &routeAddress, nil, listener)
+        }
+    }
+
+    override func userDidChangeLevel(_ normalized: Float) {
+        pendingVolume = normalized
+        applyPendingVolume()
+    }
 
     private func addAudioRouteChangedListener() {
         guard let listener = routeListener else { return }
@@ -80,29 +79,7 @@ class VolumeViewController: NSCustomTouchBarItem, TouchBarPreviewSource {
     }
 
     private func showCurrentVolume() {
-        let before = sliderItem.floatValue
-        sliderItem.showSystemValue(getInputGain() * 100)
-        if sliderItem.floatValue != before { previewChanges.send() }
-    }
-
-    required init?(coder _: NSCoder) {
-        fatalError("init(coder:) has not been implemented")
-    }
-
-    deinit {
-        removeLastAudioVolumeChangeListener()
-        if let listener = routeListener {
-            AudioObjectRemovePropertyListenerBlock(AudioObjectID(bitPattern: kAudioObjectSystemObject), &routeAddress, nil, listener)
-        }
-        sliderItem.unbind(NSBindingName.value)
-    }
-
-    @objc func sliderValueChanged(_ sender: Any) {
-        if let sliderItem = sender as? NSSlider {
-            previewChanges.send()
-            pendingVolume = Float32(sliderItem.intValue) / 100.0
-            applyPendingVolume()
-        }
+        updateDisplayedLevel(getOutputVolume())
     }
 
     private func applyPendingVolume() {
@@ -110,7 +87,7 @@ class VolumeViewController: NSCustomTouchBarItem, TouchBarPreviewSource {
         pendingVolume = nil
         isApplying = true
         applyQueue.async { [weak self] in
-            _ = self?.setInputGain(volume)
+            _ = self?.setOutputVolume(volume)
             DispatchQueue.main.async {
                 self?.isApplying = false
                 self?.applyPendingVolume()
@@ -119,42 +96,31 @@ class VolumeViewController: NSCustomTouchBarItem, TouchBarPreviewSource {
     }
 
     private var defaultDeviceID: AudioObjectID {
-        var deviceID: AudioObjectID = AudioObjectID(0)
-        var size: UInt32 = UInt32(MemoryLayout<AudioObjectID>.size)
-        var address: AudioObjectPropertyAddress = AudioObjectPropertyAddress()
-        address.mSelector = AudioObjectPropertySelector(kAudioHardwarePropertyDefaultOutputDevice)
-        address.mScope = AudioObjectPropertyScope(kAudioObjectPropertyScopeGlobal)
-        address.mElement = AudioObjectPropertyElement(kAudioObjectPropertyElementMain)
+        var deviceID = AudioObjectID(0)
+        var size = UInt32(MemoryLayout<AudioObjectID>.size)
+        var address = routeAddress
         AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &deviceID)
         return deviceID
     }
 
-    private func getInputGain() -> Float32 {
+    private func getOutputVolume() -> Float32 {
         var volume: Float32 = 0.5
-        var size: UInt32 = UInt32(MemoryLayout.size(ofValue: volume))
-        var address: AudioObjectPropertyAddress = AudioObjectPropertyAddress()
-        address.mSelector = AudioObjectPropertySelector(kAudioHardwareServiceDeviceProperty_VirtualMainVolume)
-        address.mScope = AudioObjectPropertyScope(kAudioDevicePropertyScopeOutput)
-        address.mElement = AudioObjectPropertyElement(kAudioObjectPropertyElementMain)
+        var size = UInt32(MemoryLayout.size(ofValue: volume))
+        var address = volumeAddress
         AudioObjectGetPropertyData(defaultDeviceID, &address, 0, nil, &size, &volume)
         return volume
     }
 
-    private func setInputGain(_ volume: Float32) -> OSStatus {
-        var inputVolume: Float32 = volume
-
-        // Only touch the mute flag when it has to change: writing it costs ~12 ms each time.
-        let mute = inputVolume == 0.0 ? 1 : 0
-        if isMuted != (mute == 1) {
-            _ = setMute(mute: mute)
+    private func setOutputVolume(_ volume: Float32) -> OSStatus {
+        var outputVolume = volume
+        let shouldMute = outputVolume == 0.0
+        if isMuted != shouldMute {
+            _ = setMute(muted: shouldMute)
         }
 
-        let size: UInt32 = UInt32(MemoryLayout.size(ofValue: inputVolume))
-        var address: AudioObjectPropertyAddress = AudioObjectPropertyAddress()
-        address.mScope = AudioObjectPropertyScope(kAudioDevicePropertyScopeOutput)
-        address.mElement = AudioObjectPropertyElement(kAudioObjectPropertyElementMain)
-        address.mSelector = AudioObjectPropertySelector(kAudioHardwareServiceDeviceProperty_VirtualMainVolume)
-        return AudioObjectSetPropertyData(defaultDeviceID, &address, 0, nil, size, &inputVolume)
+        let size = UInt32(MemoryLayout.size(ofValue: outputVolume))
+        var address = volumeAddress
+        return AudioObjectSetPropertyData(defaultDeviceID, &address, 0, nil, size, &outputVolume)
     }
 
     private var isMuted: Bool? {
@@ -163,18 +129,20 @@ class VolumeViewController: NSCustomTouchBarItem, TouchBarPreviewSource {
         var address = AudioObjectPropertyAddress(
             mSelector: kAudioDevicePropertyMute,
             mScope: kAudioDevicePropertyScopeOutput,
-            mElement: kAudioObjectPropertyElementMain)
+            mElement: kAudioObjectPropertyElementMain
+        )
         guard AudioObjectGetPropertyData(defaultDeviceID, &address, 0, nil, &size, &muteVal) == noErr else { return nil }
         return muteVal != 0
     }
 
-    private func setMute(mute: Int) -> OSStatus {
-        var muteVal: Int = mute
-        var address: AudioObjectPropertyAddress = AudioObjectPropertyAddress()
-        address.mSelector = AudioObjectPropertySelector(kAudioDevicePropertyMute)
-        let size: UInt32 = UInt32(MemoryLayout.size(ofValue: muteVal))
-        address.mScope = AudioObjectPropertyScope(kAudioDevicePropertyScopeOutput)
-        address.mElement = AudioObjectPropertyElement(kAudioObjectPropertyElementMain)
+    private func setMute(muted: Bool) -> OSStatus {
+        var muteVal: UInt32 = muted ? 1 : 0
+        let size = UInt32(MemoryLayout.size(ofValue: muteVal))
+        var address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyMute,
+            mScope: kAudioDevicePropertyScopeOutput,
+            mElement: kAudioObjectPropertyElementMain
+        )
         return AudioObjectSetPropertyData(defaultDeviceID, &address, 0, nil, size, &muteVal)
     }
 }

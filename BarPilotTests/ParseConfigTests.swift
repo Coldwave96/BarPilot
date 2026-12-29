@@ -1,193 +1,190 @@
+import AppKit
 import XCTest
 
-class ParseConfig: XCTestCase {
-    func testButtonNoAction() {
-        let buttonNoActionFixture = """
-            [  { "type": "staticButton",  "title": "Pew" } ]
-        """.data(using: .utf8)!
-        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: buttonNoActionFixture)
-        guard case .staticButton("Pew")? = result?.first?.type else {
-            XCTFail()
-            return
-        }
-        guard result?.first?.actions.count == 0 else {
-            XCTFail()
-            return
-        }
+final class ParseConfigTests: XCTestCase {
+    private func decode(_ json: String) throws -> [BarItemDefinition] {
+        try JSONDecoder().decode([BarItemDefinition].self, from: Data(json.utf8))
     }
 
-    func testButtonKeyCodeAction() {
-        let buttonKeycodeFixture = """
-            [  { "type": "staticButton",  "title": "Pew", "actions": [ { "trigger": "singleTap", "action": "hidKey", "keycode": 123 } ] } ]
-        """.data(using: .utf8)!
-        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: buttonKeycodeFixture)
-        guard case .staticButton("Pew")? = result?.first?.type else {
-            XCTFail()
-            return
-        }
-        guard case .hidKey(keycode: 123)? = result?.first?.actions.filter({ $0.trigger == .singleTap }).first?.value else {
-            XCTFail()
-            return
-        }
-    }
-    
-    func testButtonKeyCodeLegacyAction() {
-        let buttonKeycodeFixture = """
-            [  { "type": "staticButton",  "title": "Pew", "action": "hidKey", "keycode": 123 } ]
-        """.data(using: .utf8)!
-        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: buttonKeycodeFixture)
-        guard case .staticButton("Pew")? = result?.first?.type else {
-            XCTFail()
-            return
-        }
-        guard case .hidKey(keycode: 123)? = result?.first?.legacyAction else {
-            XCTFail()
-            return
-        }
-    }
+    func testStaticButtonActionsAndPredefinedEscape() throws {
+        let items = try decode("""
+        [
+          { "type": "staticButton", "title": "Plain" },
+          { "type": "staticButton", "title": "Modern", "actions": [ { "trigger": "singleTap", "action": "hidKey", "keycode": 123 } ] },
+          { "type": "staticButton", "title": "Legacy", "action": "hidKey", "keycode": 123 },
+          {
+            "type": "staticButton",
+            "title": "",
+            "image": { "systemName": "bubble.left.and.bubble.right" },
+            "action": "keyCombo",
+            "keycode": 45,
+            "modifiers": ["command", "option"],
+            "longAction": "keyCombo",
+            "longKeycode": 46,
+            "longModifiers": ["shift"]
+          },
+          { "type": "escape", "width": 110 }
+        ]
+        """)
+        XCTAssertEqual(items.count, 5)
 
-    func testPredefinedItem() {
-        let buttonKeycodeFixture = """
-            [  { "type": "escape" } ]
-        """.data(using: .utf8)!
-        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: buttonKeycodeFixture)
-        guard case .staticButton("esc")? = result?.first?.type else {
-            XCTFail()
-            return
+        guard case .staticButton("Plain") = items[0].type else { return XCTFail("Expected plain staticButton") }
+        XCTAssertTrue(items[0].actions.isEmpty)
+
+        guard case .hidKey(keycode: 123)? = items[1].actions.first(where: { $0.trigger == .singleTap })?.value else {
+            return XCTFail("Expected modern hidKey action")
         }
-        guard case .keyPress(keycode: 53)? = result?.first?.actions.filter({ $0.trigger == .singleTap }).first?.value else {
-            XCTFail()
-            return
+        guard case .hidKey(keycode: 123) = items[2].legacyAction else {
+            return XCTFail("Expected legacy hidKey action")
         }
-    }
 
-    func testCodexItemsAndKeyCombo() {
-        let fixture = """
-            [
-              {
-                "type": "staticButton",
-                "title": "",
-                "image": { "systemName": "bubble.left.and.bubble.right" },
-                "action": "keyCombo",
-                "keycode": 45,
-                "modifiers": ["command", "option"]
-              },
-              { "type": "codexToday", "refreshInterval": 20 },
-              { "type": "codexQuota", "refreshInterval": 30 }
-            ]
-        """.data(using: .utf8)!
-
-        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: fixture)
-        XCTAssertEqual(result?.count, 3)
-
-        guard case let .keyCombo(keycode, modifiers)? = result?.first?.legacyAction else {
-            return XCTFail("Expected keyCombo action")
+        guard case let .keyCombo(keycode, modifiers) = items[3].legacyAction else {
+            return XCTFail("Expected legacy keyCombo action")
         }
         XCTAssertEqual(keycode, 45)
         XCTAssertEqual(modifiers, ["command", "option"])
-        guard case let .image(source)? = result?.first?.additionalParameters[.image] else {
+        guard case let .keyCombo(longKeycode, longModifiers) = items[3].legacyLongAction else {
+            return XCTFail("Expected legacy long keyCombo action")
+        }
+        XCTAssertEqual(longKeycode, 46)
+        XCTAssertEqual(longModifiers, ["shift"])
+        guard case let .image(source)? = items[3].additionalParameters[.image] else {
             return XCTFail("Expected SF Symbol image source")
         }
         XCTAssertNotNil(source.image)
 
-        guard case .codexToday(refreshInterval: 20)? = result?[1].type else {
-            return XCTFail("Expected codexToday item")
-        }
-        guard case .codexQuota(refreshInterval: 30)? = result?[2].type else {
-            return XCTFail("Expected codexQuota item")
-        }
-    }
-
-    func testCodexItemsDefaultToTenSecondRefresh() throws {
-        let fixture = """
-            [
-              { "type": "codexToday" },
-              { "type": "codexQuota" }
-            ]
-        """.data(using: .utf8)!
-
-        let result = try JSONDecoder().decode([BarItemDefinition].self, from: fixture)
-        guard case .codexToday(refreshInterval: 10) = result[0].type else {
-            return XCTFail("Expected a 10-second codexToday default")
-        }
-        guard case .codexQuota(refreshInterval: 10) = result[1].type else {
-            return XCTFail("Expected a 10-second codexQuota default")
+        guard case .staticButton("esc") = items[4].type,
+              case .keyPress(keycode: 53)? = items[4].actions.first(where: { $0.trigger == .singleTap })?.value,
+              case .width(110)? = items[4].additionalParameters[.width]
+        else {
+            return XCTFail("Expected predefined escape with width 110")
         }
     }
 
-    func testExtendedWidthForPredefinedItem() {
-        let buttonKeycodeFixture = """
-            [  { "type": "escape", "width": 110}, ]
-        """.data(using: .utf8)!
-        let result = try? JSONDecoder().decode([BarItemDefinition].self, from: buttonKeycodeFixture)
-        guard case .staticButton("esc")? = result?.first?.type else {
-            XCTFail()
-            return
+    func testAppleScriptSourceAndRefreshInterval() throws {
+        let items = try decode("""
+        [
+          { "type": "appleScriptTitledButton", "source": { "inline": "tell everything fine" }, "refreshInterval": 305 },
+          { "type": "appleScriptTitledButton", "source": { "filePath": "/ololo/pew" } },
+          { "type": "appleScriptTitledButton", "source": { "filePath": "~/pew" } }
+        ]
+        """)
+
+        guard case let .appleScriptTitledButton(inlineSource, interval, _) = items[0].type else {
+            return XCTFail("Expected inline appleScriptTitledButton")
         }
-        guard case .keyPress(keycode: 53)? = result?.first?.actions.filter({ $0.trigger == .singleTap }).first?.value else {
-            XCTFail()
-            return
+        XCTAssertEqual(inlineSource.string, "tell everything fine")
+        XCTAssertEqual(interval, 305)
+
+        guard case let .appleScriptTitledButton(absSource, _, _) = items[1].type else {
+            return XCTFail("Expected filePath appleScriptTitledButton")
         }
-        guard case .width(110)? = result?.first?.additionalParameters[.width] else {
-            XCTFail()
-            return
+        XCTAssertEqual((absSource as? Source)?.filePath, "/ololo/pew")
+
+        guard case let .appleScriptTitledButton(tildeSource, _, _) = items[2].type else {
+            return XCTFail("Expected tilde filePath appleScriptTitledButton")
         }
+        let expandedURL = URL(fileURLWithPath: NSString("~/pew").expandingTildeInPath)
+        XCTAssertEqual((tildeSource as? Source)?.filePath?.fileURL, expandedURL)
     }
 
-    func testWeatherItemHasNoHardcodedAPIKey() throws {
-        let fixture = """
-            [ { "type": "weather" } ]
-        """.data(using: .utf8)!
-        let result = try JSONDecoder().decode([BarItemDefinition].self, from: fixture)
-        guard case let .weather(_, _, apiKey, _)? = result.first?.type else {
-            return XCTFail("Expected weather item")
+    func testBackgroundHexColor() throws {
+        let items = try decode("""
+        [
+          { "type": "staticButton", "title": "Opaque", "background": "#FF0000" },
+          { "type": "staticButton", "title": "Alpha", "background": "#FF000080" },
+          { "type": "staticButton", "title": "Invalid", "background": "#ZZZZZZ" }
+        ]
+        """)
+
+        guard case let .background(opaque)? = items[0].additionalParameters[.background] else {
+            return XCTFail("Expected opaque background color")
         }
+        XCTAssertEqual(opaque.redComponent, 1.0, accuracy: 0.01)
+        XCTAssertEqual(opaque.greenComponent, 0.0, accuracy: 0.01)
+        XCTAssertEqual(opaque.blueComponent, 0.0, accuracy: 0.01)
+        XCTAssertEqual(opaque.alphaComponent, 1.0, accuracy: 0.01)
+
+        guard case let .background(translucent)? = items[1].additionalParameters[.background] else {
+            return XCTFail("Expected translucent background color")
+        }
+        XCTAssertEqual(translucent.alphaComponent, 0.5, accuracy: 0.01)
+
+        XCTAssertNil(items[2].additionalParameters[.background])
+        XCTAssertNil("#12345".hexColor)
+    }
+
+    func testWidgetSpecificDecoding() throws {
+        let items = try decode("""
+        [
+          { "type": "weather" },
+          { "type": "yandexWeather", "refreshInterval": 900 },
+          { "type": "keyboardBrightness" },
+          { "type": "keyboardBrightness", "refreshInterval": 2 },
+          { "type": "sidecar" },
+          { "type": "sidecar", "deviceName": "Studio iPad" },
+          { "type": "eject" },
+          { "type": "eject", "volumes": ["T7", "XcodeData"] },
+          { "type": "bluetoothBattery", "device": "AA" },
+          { "type": "airpodsBattery", "device": "BB" },
+          { "type": "group", "items": [] },
+          { "type": "group", "style": "icon", "items": [] },
+          { "type": "group", "style": "text", "items": [] }
+        ]
+        """)
+
+        guard case let .weather(_, _, apiKey, _) = items[0].type else { return XCTFail() }
         XCTAssertEqual(apiKey, "")
+        // Legacy yandexWeather alias migrates seamlessly to Open-Meteo (empty API key, metric).
+        guard case .weather(interval: 900, units: "metric", api_key: "", icon_type: "images") = items[1].type else {
+            return XCTFail("Expected legacy yandexWeather alias to decode as Open-Meteo weather")
+        }
+
+        guard case .keyboardBrightness(0.5) = items[2].type,
+              case .keyboardBrightness(2) = items[3].type else { return XCTFail() }
+
+        guard case .sidecar(nil) = items[4].type,
+              case .sidecar("Studio iPad") = items[5].type else { return XCTFail() }
+
+        guard case .eject([]) = items[6].type,
+              case .eject(["T7", "XcodeData"]) = items[7].type else { return XCTFail() }
+
+        guard case .bluetoothBattery("AA") = items[8].type,
+              case .airpodsBattery("BB") = items[9].type else { return XCTFail() }
+
+        let groupStyles: [Bool] = items[10...12].compactMap {
+            if case let .group(_, showsIcon) = $0.type { return showsIcon }
+            return nil
+        }
+        XCTAssertEqual(groupStyles, [false, true, false])
     }
 
-    func testPilotPetDecodesWithOptionalWidth() throws {
-        let fixture = """
-            [
-              { "type": "pilotPet" },
-              { "type": "pilotPet", "width": 120, "align": "right" }
-            ]
-        """.data(using: .utf8)!
-        let result = try JSONDecoder().decode([BarItemDefinition].self, from: fixture)
-        XCTAssertEqual(result.count, 2)
-        guard case .pilotPet = result[0].type, case .pilotPet = result[1].type else {
-            return XCTFail("Expected pilotPet items")
-        }
-        XCTAssertNil(result[0].additionalParameters[.width])
-        guard case .width(120)? = result[1].additionalParameters[.width] else {
-            return XCTFail("Expected width 120")
-        }
-        guard case .align(.right)? = result[1].additionalParameters[.align] else {
-            return XCTFail("Expected align right")
-        }
-    }
+    func testPilotPetAndAIActionDecoding() throws {
+        let items = try decode("""
+        [
+          { "type": "pilotPet" },
+          { "type": "pilotPet", "width": 120, "align": "right" },
+          {
+            "type": "aiAction",
+            "title": "翻译",
+            "prompt": "Translate to English:",
+            "icon": "globe",
+            "matchAppId": "com\\\\.microsoft\\\\.VSCode"
+          }
+        ]
+        """)
 
-    func testAIActionDecodesTitlePromptAndIcon() throws {
-        let fixture = """
-            [
-              {
-                "type": "aiAction",
-                "title": "翻译",
-                "prompt": "Translate to English:",
-                "icon": "globe",
-                "matchAppId": "com\\\\.microsoft\\\\.VSCode"
-              }
-            ]
-        """.data(using: .utf8)!
-        let result = try JSONDecoder().decode([BarItemDefinition].self, from: fixture)
-        XCTAssertEqual(result.count, 1)
-        guard case let .aiAction(title, prompt, icon) = result[0].type else {
-            return XCTFail("Expected aiAction item")
-        }
+        guard case .pilotPet = items[0].type, case .pilotPet = items[1].type else { return XCTFail() }
+        XCTAssertNil(items[0].additionalParameters[.width])
+        guard case .width(120)? = items[1].additionalParameters[.width],
+              case .align(.right)? = items[1].additionalParameters[.align] else { return XCTFail() }
+
+        guard case let .aiAction(title, prompt, icon) = items[2].type else { return XCTFail() }
         XCTAssertEqual(title, "翻译")
         XCTAssertEqual(prompt, "Translate to English:")
         XCTAssertEqual(icon, "globe")
-        guard case .matchAppId("com\\.microsoft\\.VSCode")? = result[0].additionalParameters[.matchAppId] else {
-            return XCTFail("Expected matchAppId parameter")
+        guard case .matchAppId("com\\.microsoft\\.VSCode")? = items[2].additionalParameters[.matchAppId] else {
+            return XCTFail()
         }
     }
 }

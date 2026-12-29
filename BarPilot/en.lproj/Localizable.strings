@@ -185,7 +185,6 @@
 "option.GB/s" = "GB/s";
 "option.left" = "left";
 "option.right" = "right";
-"option.center" = "center";
 
 /* MARK: Item categories (ItemCatalog.swift) */
 
@@ -200,7 +199,7 @@
 
 "Escape" = "Escape";
 "Sends the Esc key (always left-aligned by the app)." = "Sends the Esc key (always left-aligned by the app).";
-"Sends the forward-delete key. Not listed in the README, but the decoder accepts it." = "Sends the forward-delete key. Not listed in the README, but the decoder accepts it.";
+"Sends the forward-delete key." = "Sends the forward-delete key.";
 "Exit Touch Bar" = "Exit Touch Bar";
 "Dismisses BarPilot's Touch Bar." = "Dismisses BarPilot's Touch Bar.";
 "Brightness Down" = "Brightness Down";
@@ -250,9 +249,7 @@
 "Currency Rate" = "Currency Rate";
 "Shows an exchange rate (Coinbase)." = "Shows an exchange rate (Coinbase).";
 "Weather" = "Weather";
-"Shows the local weather (OpenWeatherMap)." = "Shows the local weather (OpenWeatherMap).";
-"Yandex Weather" = "Yandex Weather";
-"Experimental: weather from Yandex; tap opens the forecast." = "Experimental: weather from Yandex; tap opens the forecast.";
+"Shows the local weather (Open-Meteo by default; optional OpenWeatherMap API key)." = "Shows the local weather (Open-Meteo by default; optional OpenWeatherMap API key).";
 "Dock" = "Dock";
 "Shows running apps; half-long tap opens, long tap kills." = "Shows running apps; half-long tap opens, long tap kills.";
 "Pomodoro" = "Pomodoro";
@@ -319,7 +316,7 @@
 "Temperature units." = "Temperature units.";
 "Icons" = "Icons";
 "API key" = "API key";
-"Your OpenWeatherMap API key (required for weather updates)." = "Your OpenWeatherMap API key (required for weather updates).";
+"Optional OpenWeatherMap API key. Leave empty to use Open-Meteo (free, no key needed)." = "Optional OpenWeatherMap API key. Leave empty to use Open-Meteo (free, no key needed).";
 "Filter" = "Filter";
 "Regular expression; only matching app names are shown." = "Regular expression; only matching app names are shown.";
 "Auto resize" = "Auto resize";
@@ -351,14 +348,6 @@
 "Optional shell script to run." = "Optional shell script to run.";
 "Refresh interval" = "Refresh interval";
 "How often the value is updated." = "How often the value is updated.";
-"Text shown on the button." = "Text shown on the button.";
-"Width in points; omit for automatic." = "Width in points; omit for automatic.";
-"Alignment" = "Alignment";
-"Zone of the Touch Bar." = "Zone of the Touch Bar.";
-"Draws the button background." = "Draws the button background.";
-"Hex color, e.g. #FF0000." = "Hex color, e.g. #FF0000.";
-"Icon (resized to 24x24): base64 data or a file path." = "Icon (resized to 24x24): base64 data or a file path.";
-"Regular expression on the bundle identifier; the item is shown only in matching apps." = "Regular expression on the bundle identifier; the item is shown only in matching apps.";
 
 /* MARK: Action types (ItemCatalog.swift) */
 
@@ -367,6 +356,9 @@
 "NX_KEYTYPE_* value, e.g. 0 = sound up, 1 = sound down, 7 = mute." = "NX_KEYTYPE_* value, e.g. 0 = sound up, 1 = sound down, 7 = mute.";
 "Key press" = "Key press";
 "Virtual key code, e.g. 53 = Esc." = "Virtual key code, e.g. 53 = Esc.";
+"Key combo" = "Key combo";
+"Modifiers" = "Modifiers";
+"Modifier keys held together with the key." = "Modifier keys held together with the key.";
 "AppleScript to run." = "AppleScript to run.";
 "Executable" = "Executable";
 "Absolute path of the program." = "Absolute path of the program.";
@@ -415,6 +407,21 @@
 "iPad Display (Sidecar)" = "iPad Display (Sidecar)";
 "iPad name" = "iPad name";
 "Search icons" = "Search icons";
+"No icons are installed." = "No icons are installed.";
+"No icons match “%@”." = "No icons match “%@”.";
+"System" = "System";
+"Media" = "Media";
+"General" = "General";
+"Icon preview" = "Icon preview";
+"Default icon preview" = "Default icon preview";
+"Image preview" = "Image preview";
+"Headphones" = "Headphones";
+"Mouse" = "Mouse";
+"Keyboard" = "Keyboard";
+" (not connected)" = " (not connected)";
+"Choose AirPods" = "Choose AirPods";
+"Choose a device" = "Choose a device";
+"Loading…" = "Loading…";
 "Showing the default icon (%@). Choose another image to replace it." = "Showing the default icon (%@). Choose another image to replace it.";
 "Icon…" = "Icon…";
 "No external drive is connected." = "No external drive is connected.";

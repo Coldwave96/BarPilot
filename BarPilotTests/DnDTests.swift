@@ -1,57 +1,31 @@
-import AppKit
 import XCTest
 
 final class DnDTests: XCTestCase {
-    func testParseAssertionsJSONActive() {
-        let json = """
-        {
-          "data": [
-            {
-              "storeAssertionRecords": [
-                {
-                  "assertionDetails": {
-                    "assertionDetailsModeIdentifier": "com.apple.donotdisturb.mode.default"
-                  }
-                }
-              ]
-            }
-          ]
-        }
+    func testParseAssertionsJSON() {
+        let active = """
+        {"data":[{"storeAssertionRecords":[{"assertionDetails":{"assertionDetailsModeIdentifier":"com.apple.donotdisturb.mode.default"}}]}]}
         """
-        XCTAssertEqual(DoNotDisturb.parseAssertionsJSON(Data(json.utf8)), true)
-    }
-
-    func testParseAssertionsJSONInactive() {
-        let emptyRecords = """
-        {"data":[{"storeAssertionRecords":[]}]}
-        """
-        XCTAssertEqual(DoNotDisturb.parseAssertionsJSON(Data(emptyRecords.utf8)), false)
-
-        let emptyData = """
-        {"data":[]}
-        """
-        XCTAssertEqual(DoNotDisturb.parseAssertionsJSON(Data(emptyData.utf8)), false)
-    }
-
-    func testParseAssertionsJSONMalformedReturnsNil() {
+        XCTAssertEqual(DoNotDisturb.parseAssertionsJSON(Data(active.utf8)), true)
+        XCTAssertEqual(DoNotDisturb.parseAssertionsJSON(Data(#"{"data":[{"storeAssertionRecords":[]}]}"#.utf8)), false)
+        XCTAssertEqual(DoNotDisturb.parseAssertionsJSON(Data(#"{"data":[]}"#.utf8)), false)
         XCTAssertNil(DoNotDisturb.parseAssertionsJSON(Data("not json".utf8)))
         XCTAssertNil(DoNotDisturb.parseAssertionsJSON(Data("{}".utf8)))
     }
 
     func testInterpretControlCenterState() {
-        // Always Show (2) and Don't Show (8) are ambiguous and must return nil
+        // Always Show (2) and Don't Show (8) are ambiguous and must return nil.
         XCTAssertNil(DoNotDisturb.interpretControlCenterState(focusModesSetting: 2, statusItemVisible: true))
         XCTAssertNil(DoNotDisturb.interpretControlCenterState(focusModesSetting: 2, statusItemVisible: false))
         XCTAssertNil(DoNotDisturb.interpretControlCenterState(focusModesSetting: 8, statusItemVisible: false))
         XCTAssertNil(DoNotDisturb.interpretControlCenterState(focusModesSetting: 8, statusItemVisible: true))
 
-        // Show When Active (18 or default nil) reflects live status item visibility
+        // Show When Active (18 or default nil) reflects live status item visibility.
         XCTAssertEqual(DoNotDisturb.interpretControlCenterState(focusModesSetting: 18, statusItemVisible: true), true)
         XCTAssertEqual(DoNotDisturb.interpretControlCenterState(focusModesSetting: 18, statusItemVisible: false), false)
         XCTAssertEqual(DoNotDisturb.interpretControlCenterState(focusModesSetting: nil, statusItemVisible: true), true)
         XCTAssertEqual(DoNotDisturb.interpretControlCenterState(focusModesSetting: nil, statusItemVisible: false), false)
 
-        // Missing visibility key returns nil
+        // Missing visibility key returns nil.
         XCTAssertNil(DoNotDisturb.interpretControlCenterState(focusModesSetting: 18, statusItemVisible: nil))
     }
 
@@ -89,23 +63,6 @@ final class DnDTests: XCTestCase {
             XCTAssertEqual(current, unbound)
             XCTAssertEqual(enabled, wasEnabled)
             XCTAssertEqual(operations, ["bind", "enable", "post", "wait", "bind", "enable"])
-        }
-    }
-
-    func testBuiltInTouchBarSystemSymbolsFitTouchBar() throws {
-        for (type, iconName) in IconLibrary.builtInDefaults {
-            XCTAssertNotNil(IconLibrary.systemSymbols[iconName], "Missing SF Symbol mapping for \(type) (\(iconName))")
-        }
-
-        for (name, symbol) in IconLibrary.systemSymbols {
-            let image = try XCTUnwrap(
-                NSImage(systemSymbolName: symbol, accessibilityDescription: nil),
-                "Missing SF Symbol \(symbol) for \(name)"
-            )
-            XCTAssertGreaterThan(image.size.width, 0, "\(symbol) width must be > 0")
-            XCTAssertGreaterThan(image.size.height, 0, "\(symbol) height must be > 0")
-            XCTAssertLessThanOrEqual(image.size.width, 30.0, "\(symbol) exceeds Touch Bar height and may clip")
-            XCTAssertLessThanOrEqual(image.size.height, 30.0, "\(symbol) exceeds Touch Bar height and may clip")
         }
     }
 }

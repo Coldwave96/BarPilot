@@ -16,12 +16,10 @@ struct ItemInspectorView: View {
     /// nil (or an id that no longer exists) shows the "nothing selected" hint.
     private var selectedID: PresetItem.ID? { state.selection }
 
-    private var itemID: PresetItem.ID { selectedID ?? PresetItem.ID() }
     private var item: PresetItem? { selectedID.flatMap { document.item(withID: $0) } }
-    private var isTopLevel: Bool { document.items.contains { $0.id == itemID } }
 
     /// The item's JSON as a binding that writes through the document.
-    private var jsonBinding: Binding<JSONObject> {
+    private func jsonBinding(for itemID: PresetItem.ID) -> Binding<JSONObject> {
         Binding(
             get: { document.item(withID: itemID)?.json ?? JSONObject() },
             set: { newJSON in
@@ -34,6 +32,8 @@ struct ItemInspectorView: View {
 
     var body: some View {
         if let item = item {
+            let binding = jsonBinding(for: item.id)
+            let isTopLevel = document.items.contains { $0.id == item.id }
             let info = item.typeInfo
             VStack(spacing: 0) {
                 header(item, info: info)
@@ -41,23 +41,23 @@ struct ItemInspectorView: View {
                 Form {
                     if !item.isGesture {
                         Section(header: Text("Appearance")) {
-                            AppearanceEditor(json: jsonBinding, showsAlign: isTopLevel)
+                            AppearanceEditor(json: binding, showsAlign: isTopLevel)
                         }
                     }
                     if let info = info, !info.fields.isEmpty {
                         Section(header: Text("Settings")) {
-                            FieldsEditor(fields: info.fields, object: jsonBinding)
+                            FieldsEditor(fields: info.fields, object: binding)
                         }
                     }
-                    if info?.supportsActions == true || jsonBinding.wrappedValue["actions"] != nil {
+                    if info?.supportsActions == true || binding.wrappedValue["actions"] != nil {
                         Section(header: Text("Actions")) {
-                            ActionsEditor(json: jsonBinding)
+                            ActionsEditor(json: binding)
                         }
                     }
                     if !item.isGesture {
                         Section(header: Text("Visibility")) {
                             LabeledRow(label: NSLocalizedString("Only in app", bundle: L10n.bundle, comment: "Inspector field"), help: NSLocalizedString("Regular expression matched against the frontmost app’s bundle identifier, e.g. com\\.apple\\.Safari. Leave empty to show everywhere.", bundle: L10n.bundle, comment: "Inspector help"), onReset: nil) {
-                                TextField("", text: stringBinding(jsonBinding, "matchAppId"), prompt: Text("Bundle identifier pattern"))
+                                TextField("", text: stringBinding(binding, "matchAppId"), prompt: Text("Bundle identifier pattern"))
                                     .labelsHidden()
                             }
                         }
@@ -253,7 +253,13 @@ private struct AppearanceEditor: View {
                         .frame(width: 28, height: 28)
                         .background(Color.black.opacity(0.85))
                         .clipShape(RoundedRectangle(cornerRadius: 4))
-                        .accessibilityLabel(icon != nil ? "Icon preview" : defaultIcon != nil && embedded == nil ? "Default icon preview" : "Image preview")
+                        .accessibilityLabel(
+                            icon != nil
+                                ? NSLocalizedString("Icon preview", bundle: L10n.bundle, comment: "Accessibility")
+                                : (defaultIcon != nil && embedded == nil
+                                    ? NSLocalizedString("Default icon preview", bundle: L10n.bundle, comment: "Accessibility")
+                                    : NSLocalizedString("Image preview", bundle: L10n.bundle, comment: "Accessibility"))
+                        )
                 }
                 Button("Choose…", action: chooseImage)
                 Button("Icon…") { showsIconPicker = true }
@@ -262,6 +268,7 @@ private struct AppearanceEditor: View {
                             json["image"] = .object(JSONObject(pairs: [("icon", .string(name))]))
                             showsIconPicker = false
                         }
+                        .appLocalized()
                     }
                 if json["image"] != nil {
                     Button("Remove") { json["image"] = nil }
@@ -333,7 +340,7 @@ struct FieldsEditor: View {
 
     var body: some View {
         ForEach(fields) { spec in
-            FieldRow(spec: spec, object: $object, required: keysRequired)
+            FieldRow(spec: spec, object: $object, required: keysRequired || spec.isRequired)
         }
     }
 }
@@ -387,6 +394,8 @@ private struct FieldRow: View {
             ScriptSourceEditor(object: $object, key: spec.key)
         case .stringList:
             StringListEditor(object: $object, key: spec.key)
+        case .modifierList:
+            ModifierListEditor(object: $object, key: spec.key)
         case .volumeList:
             VolumeListEditor(object: $object, key: spec.key)
         case let .bluetoothDevice(airPods):
@@ -567,7 +576,10 @@ private struct StringListEditor: View {
                         set: { var l = list; if index < l.count { l[index] = $0; write(l) } }
                     )).labelsHidden()
                     Button {
-                        var l = list; l.remove(at: index); write(l)
+                        var l = list
+                        guard index < l.count else { return }
+                        l.remove(at: index)
+                        write(l)
                     } label: { Image(systemName: "minus.circle") }
                         .buttonStyle(.borderless)
                         .help("Remove this entry")
@@ -578,6 +590,52 @@ private struct StringListEditor: View {
                 write(list + [""])
             } label: { Label("Add", systemImage: "plus") }
                 .buttonStyle(.borderless)
+        }
+    }
+}
+
+private struct ModifierListEditor: View {
+    @Binding var object: JSONObject
+    let key: String
+
+    private static let knownModifiers: [(value: String, label: String)] = [
+        ("command", "⌘ Command"),
+        ("option", "⌥ Option"),
+        ("shift", "⇧ Shift"),
+        ("control", "⌃ Control"),
+    ]
+
+    private var current: [String] {
+        object[key]?.arrayValue?.compactMap(\.stringValue) ?? []
+    }
+
+    private func isSelected(_ modifier: String) -> Bool {
+        current.contains { value in
+            let lowered = value.lowercased()
+            return lowered == modifier || (modifier == "option" && lowered == "alternate")
+        }
+    }
+
+    private func toggle(_ modifier: String, enabled: Bool) {
+        var next = current.filter { value in
+            let lowered = value.lowercased()
+            return lowered != modifier && !(modifier == "option" && lowered == "alternate")
+        }
+        if enabled { next.append(modifier) }
+        object[key] = .array(next.map(JSONValue.string))
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ForEach(Self.knownModifiers, id: \.value) { mod in
+                Toggle(isOn: Binding(
+                    get: { isSelected(mod.value) },
+                    set: { toggle(mod.value, enabled: $0) }
+                )) {
+                    Text(verbatim: mod.label)
+                }
+                .toggleStyle(.checkbox)
+            }
         }
     }
 }
@@ -640,17 +698,26 @@ private struct BluetoothDevicePicker: View {
     private func label(_ device: BluetoothBattery.Device) -> String {
         let kind: String
         switch device.kind {
-        case .headphones: kind = "Headphones"
-        case .mouse: kind = "Mouse"
-        case .keyboard: kind = "Keyboard"
-        case .other: kind = "Device"
+        case .headphones: kind = NSLocalizedString("Headphones", bundle: L10n.bundle, comment: "Bluetooth device kind")
+        case .mouse: kind = NSLocalizedString("Mouse", bundle: L10n.bundle, comment: "Bluetooth device kind")
+        case .keyboard: kind = NSLocalizedString("Keyboard", bundle: L10n.bundle, comment: "Bluetooth device kind")
+        case .other: kind = NSLocalizedString("Device", bundle: L10n.bundle, comment: "Bluetooth device kind")
         }
-        return "\(device.name) — \(kind)" + (device.isConnected ? "" : " (not connected)")
+        let offline = device.isConnected ? "" : NSLocalizedString(" (not connected)", bundle: L10n.bundle, comment: "Bluetooth device status")
+        return "\(device.name) — \(kind)\(offline)"
+    }
+
+    private var emptyPlaceholder: String {
+        if !loaded { return NSLocalizedString("Loading…", bundle: L10n.bundle, comment: "Picker placeholder") }
+        if airPods { return NSLocalizedString("Choose AirPods", bundle: L10n.bundle, comment: "Picker placeholder") }
+        return NSLocalizedString("Choose a device", bundle: L10n.bundle, comment: "Picker placeholder")
     }
 
     var body: some View {
         Picker("", selection: Binding(get: { current }, set: { object[key] = .string($0) })) {
-            if current.isEmpty { Text(loaded ? (airPods ? "Choose AirPods" : "Choose a device") : "Loading…").tag("") }
+            if current.isEmpty {
+                Text(verbatim: emptyPlaceholder).tag("")
+            }
             ForEach(devices, id: \.address) { Text(label($0)).tag($0.address) }
             if !current.isEmpty, loaded, !devices.contains(where: { $0.address == current }) {
                 (Text(current) + Text(" (not paired)")).tag(current)
@@ -658,8 +725,9 @@ private struct BluetoothDevicePicker: View {
         }
         .labelsHidden()
         .fixedSize()
-        .task {
+        .task(id: airPods) {
             let airPods = airPods
+            loaded = false
             let read = await Task.detached { BluetoothBattery.pickerDevices(BluetoothBattery.readDevices(), airPods: airPods) }.value
             devices = read
             loaded = true
@@ -688,13 +756,18 @@ private struct ActionsEditor: View {
                     get: { index < actions.count ? actions[index] : JSONObject() },
                     set: { var l = actions; if index < l.count { l[index] = $0; write(l) } }
                 ),
-                remove: { var l = actions; l.remove(at: index); write(l) }
+                remove: {
+                    var l = actions
+                    guard index < l.count else { return }
+                    l.remove(at: index)
+                    write(l)
+                }
             )
             if index < actions.count - 1 { Divider() }
         }
         Button {
-            let first = ItemCatalog.actionTypes.first?.action ?? "openUrl"
-            let new = JSONObject(pairs: [("trigger", .string("singleTap")), ("action", .string(first))])
+            let first = ItemCatalog.actionTypes.first
+            let new = first?.defaultJSON() ?? JSONObject(pairs: [("trigger", .string("singleTap")), ("action", .string("openUrl")), ("url", .string("https://"))])
             write(actions + [new])
         } label: { Label("Add Action", systemImage: "plus") }
     }
@@ -718,8 +791,13 @@ private struct ActionRow: View {
                 Picker("Action", selection: Binding(
                     get: { actionType },
                     set: { newType in
-                        // Parameters belong to the action type, so they are dropped on a change.
-                        object = JSONObject(pairs: [("trigger", object["trigger"] ?? .string("singleTap")), ("action", .string(newType))])
+                        // Parameters belong to the action type, so rebuild with the new type's required defaults.
+                        let trigger = object["trigger"]?.stringValue ?? "singleTap"
+                        if let info = ItemCatalog.actionTypes.first(where: { $0.action == newType }) {
+                            object = info.defaultJSON(trigger: trigger)
+                        } else {
+                            object = JSONObject(pairs: [("trigger", .string(trigger)), ("action", .string(newType))])
+                        }
                     }
                 )) {
                     let known = ItemCatalog.actionTypes

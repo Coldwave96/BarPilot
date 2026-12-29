@@ -29,6 +29,5 @@ typedef struct {
 
 @interface CBBlueLightClient: NSObject
 - (BOOL) setEnabled: (BOOL)enabled;
-- (BOOL) setMode: (int)mode;
 - (void) getBlueLightStatus: (Status *)status;
 @end

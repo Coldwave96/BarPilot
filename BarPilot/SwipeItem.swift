@@ -6,16 +6,17 @@
 //  Copyright © 2020 Anton Palgunov. All rights reserved.
 //
 
-import Foundation
+import AppKit
 import Foundation
 
 class SwipeItem: NSCustomTouchBarItem {
-    private var scriptApple: NSAppleScript?
-    private var scriptBash: String?
-    private var direction: String
-    private var fingers: Int
-    private var minOffset: Float
-    init?(identifier: NSTouchBarItem.Identifier, direction: String, fingers: Int, minOffset: Float, sourceApple: SourceProtocol?, sourceBash: SourceProtocol?) {
+    private let scriptApple: NSAppleScript?
+    private let scriptBash: String?
+    private let direction: String
+    private let fingers: Int
+    private let minOffset: Float
+
+    init(identifier: NSTouchBarItem.Identifier, direction: String, fingers: Int, minOffset: Float, sourceApple: SourceProtocol?, sourceBash: SourceProtocol?) {
         self.direction = direction
         self.fingers = fingers
         self.scriptBash = sourceBash?.string
@@ -23,56 +24,43 @@ class SwipeItem: NSCustomTouchBarItem {
         self.minOffset = minOffset
         super.init(identifier: identifier)
     }
-    
+
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
-    
+
     func processEvent(offset: CGFloat, fingers: Int) {
-        if direction == "right" && Float(offset) > self.minOffset && self.fingers == fingers {
-            self.execute()
-        }
-        if direction == "left" && Float(offset) < -self.minOffset && self.fingers == fingers {
-            self.execute()
+        guard self.fingers == fingers else { return }
+        if (direction == "right" && Float(offset) > minOffset) || (direction == "left" && Float(offset) < -minOffset) {
+            execute()
         }
     }
 
-    func execute() {
-        if scriptApple != nil {
+    private func execute() {
+        if let scriptApple {
             DispatchQueue.appleScriptQueue.async {
                 var error: NSDictionary?
-                self.scriptApple?.executeAndReturnError(&error)
-                if let error = error {
-                    print("SwipeItem apple script error: \(error)")
-                    return
+                scriptApple.executeAndReturnError(&error)
+                if let error {
+                    NSLog("BarPilot SwipeItem AppleScript error: %@", error)
                 }
             }
         }
-        if scriptBash != nil {
+        if let scriptBash {
             DispatchQueue.shellScriptQueue.async {
                 let task = Process()
-                if let shell = getenv("SHELL") {
-                    task.launchPath = String.init(cString: shell)
-                } else {
-                    task.launchPath = "/bin/bash"
-                }
-                task.arguments = ["-c", self.scriptBash!]
-                task.launch()
-                task.waitUntilExit()
-
-                
-                if (task.terminationStatus != 0) {
-                    print("SwipeItem bash script error. Status: \(task.terminationStatus)")
+                task.executableURL = URL(fileURLWithPath: Process.userShellPath)
+                task.arguments = ["-c", scriptBash]
+                do {
+                    try task.run()
+                    task.waitUntilExit()
+                    if task.terminationStatus != 0 {
+                        NSLog("BarPilot SwipeItem shell error (status %d)", task.terminationStatus)
+                    }
+                } catch {
+                    NSLog("BarPilot SwipeItem failed to launch shell: %@", error.localizedDescription)
                 }
             }
-        }
-    }
-    
-    func isEqual(_ object: AnyObject?) -> Bool {
-        if let object = object as? SwipeItem {
-            return self.scriptApple?.source as String? == object.scriptApple?.source as String? && self.scriptBash == object.scriptBash && self.direction == object.direction && self.fingers == object.fingers && self.minOffset == object.minOffset
-        } else {
-            return false
         }
     }
 }

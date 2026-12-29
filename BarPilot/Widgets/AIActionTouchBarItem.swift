@@ -23,8 +23,8 @@ extension AIActionRunner {
 }
 
 final class AIActionTouchBarItem: CustomButtonTouchBarItem {
-    let prompt: String
-    let iconName: String?
+    private let prompt: String
+    private let iconName: String?
 
     init(identifier: NSTouchBarItem.Identifier, title: String, prompt: String, iconName: String?) {
         self.prompt = prompt

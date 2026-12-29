@@ -5,20 +5,27 @@
 //  Created by bobr on 08/08/2019.
 //  Copyright © 2019 Anton Palgunov. All rights reserved.
 //
+
+import AppKit
 import Foundation
 
 class ShellScriptTouchBarItem: CustomButtonTouchBarItem {
     private let interval: TimeInterval
     private let source: String
-    
-    struct ScriptResult: Decodable {
+    private let ansiHelper: AMR_ANSIEscapeHelper
+
+    private struct ScriptResult: Decodable {
         var title: String?
         var image: Source?
     }
 
-    init?(identifier: NSTouchBarItem.Identifier, source: SourceProtocol, interval: TimeInterval) {
-        self.interval = interval
+    init(identifier: NSTouchBarItem.Identifier, source: SourceProtocol, interval: TimeInterval) {
+        self.interval = max(interval, 0.1)
         self.source = source.string ?? "echo No \"source\""
+        let helper = AMR_ANSIEscapeHelper()
+        helper.defaultStringColor = .white
+        helper.font = NSFont.systemFont(ofSize: 15)
+        self.ansiHelper = helper
         super.init(identifier: identifier, title: "⏳")
         showLoadingPlaceholder()
 
@@ -26,83 +33,79 @@ class ShellScriptTouchBarItem: CustomButtonTouchBarItem {
             self?.refreshAndSchedule()
         }
     }
-    
+
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
-    
-    func refreshAndSchedule() {
-        // Execute script and get result
+
+    private func refreshAndSchedule() {
         let scriptResult = execute(source)
-        var rawTitle: String, image: NSImage?
-        var json: Bool
+        var rawTitle = scriptResult
+        var decodedImage: NSImage?
+        var isJSON = false
 
-        do {
-            let decoder = JSONDecoder()
-            let result = try decoder.decode(ScriptResult.self, from: scriptResult.data(using: .utf8)!)
-            json = true
+        if let result = try? JSONDecoder().decode(ScriptResult.self, from: Data(scriptResult.utf8)) {
+            isJSON = true
             rawTitle = result.title ?? ""
-            image = result.image?.image
-        } catch {
-            json = false
-            rawTitle = scriptResult
+            decodedImage = result.image?.image
         }
 
-        // Apply returned text attributes (if they were returned) to our result string
-        let helper = AMR_ANSIEscapeHelper.init()
-        helper.defaultStringColor = NSColor.white
-        helper.font = "1".defaultTouchbarAttributedString.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
-        let title = NSMutableAttributedString.init(attributedString: helper.attributedString(withANSIEscapedString: rawTitle) ?? NSAttributedString(string: ""))
+        let title = NSMutableAttributedString(
+            attributedString: ansiHelper.attributedString(withANSIEscapedString: rawTitle) ?? NSAttributedString(string: "")
+        )
         title.addAttributes([.baselineOffset: 1], range: NSRange(location: 0, length: title.length))
-        let newBackgoundColor: NSColor? = title.length != 0 ? title.attribute(.backgroundColor, at: 0, effectiveRange: nil) as? NSColor : nil
-        
-        // Update UI
-        DispatchQueue.main.async { [weak self, newBackgoundColor] in
-            if (newBackgoundColor != self?.backgroundColor) { // performance optimization because of reinstallButton
-                self?.backgroundColor = newBackgoundColor
+        let newBackgroundColor: NSColor? = title.length > 0
+            ? title.attribute(.backgroundColor, at: 0, effectiveRange: nil) as? NSColor
+            : nil
+
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.backgroundColor = newBackgroundColor
+            self.attributedTitle = title
+            if isJSON {
+                self.image = decodedImage
             }
-            self?.attributedTitle = title
-            if json {
-                self?.image = image
-            }
-            self?.hidesEmptyOutput = scriptResult == ""
+            self.hidesEmptyOutput = scriptResult.isEmpty
         }
-        
-        // Schedule next update
+
         DispatchQueue.shellScriptQueue.asyncAfter(deadline: .now() + interval) { [weak self] in
             self?.refreshAndSchedule()
         }
     }
-    
-    func execute(_ command: String) -> String {
+
+    private func execute(_ command: String) -> String {
         let task = Process()
-        if let shell = getenv("SHELL") {
-            task.launchPath = String.init(cString: shell)
-        } else {
-            task.launchPath = "/bin/bash"
-        }
+        task.executableURL = URL(fileURLWithPath: Process.userShellPath)
         task.arguments = ["-c", command]
-        
+
         let pipe = Pipe()
         task.standardOutput = pipe
-        
-        // kill process if it is over update interval
-        DispatchQueue.main.asyncAfter(deadline: .now() + interval) { [weak task] in
-            task?.terminate()
+        task.standardError = FileHandle.nullDevice
+
+        do {
+            try task.run()
+        } catch {
+            NSLog("BarPilot ShellScript: failed to run shell: %@", error.localizedDescription)
+            return "error"
         }
-        
-        task.launch()
-        
+
+        let timeoutWork = DispatchWorkItem { [weak task] in
+            if task?.isRunning == true { task?.terminate() }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + interval, execute: timeoutWork)
+        defer { timeoutWork.cancel() }
+
         let data = pipe.fileHandleForReading.readDataToEndOfFile()
-        var output: String = NSString(data: data, encoding: String.Encoding.utf8.rawValue) as String? ?? ""
-        
-        //always wait until task end or you can catch "task still running" error while accessing task.terminationStatus variable
         task.waitUntilExit()
-        if (output == "" && task.terminationStatus != 0) {
-            output = "error"
+
+        var output = String(decoding: data, as: UTF8.self)
+        if output.isEmpty && task.terminationStatus != 0 {
+            return "error"
         }
-        
-        return output.replacingOccurrences(of: "\\n+$", with: "", options: .regularExpression)
+        while output.last == "\n" {
+            output.removeLast()
+        }
+        return output
     }
 }
 

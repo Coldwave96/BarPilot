@@ -52,8 +52,13 @@ struct PresetItem: Identifiable, Equatable {
     static func showsBorder(in json: JSONObject) -> Bool {
         if let bordered = json["bordered"]?.boolValue { return bordered }
         switch json["type"]?.stringValue {
-        case "timeButton", "music", "dnd", "darkMode", "nightShift": return false
-        default: return true
+        case "timeButton", "music", "dnd", "darkMode", "nightShift",
+             "appleScriptTitledButton", "bluetoothBattery", "airpodsBattery", "eject", "sidecar":
+            return false
+        case "group":
+            return json["style"]?.stringValue != "icon"
+        default:
+            return true
         }
     }
 
@@ -86,10 +91,7 @@ struct PresetItem: Identifiable, Equatable {
 
 final class PresetDocument: ObservableObject {
     /// ~/Library/Application Support/BarPilot/items.json (same path as `standardConfigPath`).
-    static var standardFileURL: URL {
-        FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
-            .appendingPathComponent("BarPilot/items.json")
-    }
+    static var standardFileURL: URL { AppPaths.standardPresetURL }
 
     private(set) var fileURL: URL
     private(set) var savedRevision: PresetRevision?
@@ -302,7 +304,7 @@ final class PresetDocument: ObservableObject {
     /// Overwrites the file's contents keeping its inode (the app's O_EVTONLY watcher stays attached).
     /// When the new text is shorter, the old tail is first overwritten with spaces and cut off
     /// afterwards, so the completed write leaves no stale JSON after the new contents.
-    private static func writeInPlace(_ data: Data, to handle: FileHandle, previousSize: Int) throws {
+    static func writeInPlace(_ data: Data, to handle: FileHandle, previousSize: Int) throws {
         var padded = data
         if previousSize > data.count {
             padded.append(Data(repeating: UInt8(ascii: " "), count: previousSize - data.count))
@@ -369,17 +371,9 @@ final class PresetDocument: ObservableObject {
         items.filter(\.isGesture)
     }
 
-    /// Finds an item anywhere in the tree (top level or inside a group).
+    /// Finds an item anywhere in the tree (top level or inside a group) using the maintained path index.
     func item(withID id: PresetItem.ID) -> PresetItem? {
-        PresetDocument.find(id, in: items)
-    }
-
-    private static func find(_ id: PresetItem.ID, in list: [PresetItem]) -> PresetItem? {
-        for item in list {
-            if item.id == id { return item }
-            if let found = find(id, in: item.children ?? []) { return found }
-        }
-        return nil
+        locations[id].flatMap(item(at:))
     }
 
     // MARK: Editing (all mark the document dirty)
@@ -435,16 +429,12 @@ final class PresetDocument: ObservableObject {
         var copy = items
         var placedInGroup = false
         if let parent = parent {
-            placedInGroup = PresetDocument.mutateContainer(of: parent, in: &copy) { list, index in
+            _ = PresetDocument.mutateContainer(of: parent, in: &copy) { list, index in
                 if list[index].children != nil {
                     list[index].children!.append(newItem)
-                } else {
-                    // Not a group: fall through to the top level below.
-                    return
+                    placedInGroup = true
                 }
             }
-            // Verify it really landed (mutateContainer is true also for non-groups).
-            placedInGroup = placedInGroup && PresetDocument.find(newItem.id, in: copy) != nil
         }
         if !placedInGroup {
             // Appending to the array puts the item at the end of its zone: zones are only

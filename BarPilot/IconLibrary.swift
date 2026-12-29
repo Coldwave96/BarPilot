@@ -16,6 +16,8 @@ enum IconCategory: String, CaseIterable {
     case widgets = "Widgets"
     case weather = "Weather"
     case general = "General"
+
+    var title: String { L10n.tr(rawValue) }
 }
 
 struct IconInfo: Identifiable, Hashable {
@@ -140,8 +142,8 @@ enum IconLibrary {
         "dark-mode-off": "sun.max",
         "night-shift-on": "moon.stars.fill",
         "night-shift-off": "moon.stars",
-        "sidecar-on": "ipad",
-        "sidecar-off": "ipad",
+        "sidecar-on": "display.2",
+        "sidecar-off": "ipad.landscape",
         "eject": "eject",
         "eject-done": "checkmark.circle",
         "delete": "delete.right",
@@ -252,17 +254,17 @@ enum IconLibrary {
         }
     }
 
-    /// Yandex condition ("partly-cloudy", ...) to icon name. The page gives no day/night flag, so "clear" is the day icon.
-    static func weatherIcon(yandexCondition condition: String) -> String? {
-        switch condition {
-        case "clear", "mostly-clear": return "weather-clear-day"
-        case "partly-cloudy": return "weather-partly-cloudy"
-        case "overcast", "cloudy": return "weather-cloudy"
-        case "light-rain", "drizzle": return "weather-drizzle"
-        case "rain", "heavy-rain", "sleet": return "weather-rain"
-        case "storm", "thunderstorm-with-rain": return "weather-thunder"
-        case "light-snow", "snow": return "weather-snow"
-        case "fog": return "weather-fog"
+    /// WMO weather interpretation code (used by Open-Meteo) to icon name.
+    static func weatherIcon(wmoCode code: Int, isDay: Bool = true) -> String? {
+        switch code {
+        case 0: return isDay ? "weather-clear-day" : "weather-clear-night"
+        case 1, 2: return "weather-partly-cloudy"
+        case 3: return "weather-cloudy"
+        case 45, 48: return "weather-fog"
+        case 51, 53, 55, 56, 57: return "weather-drizzle"
+        case 61, 63, 65, 66, 67, 80, 81, 82: return "weather-rain"
+        case 71, 73, 75, 77, 85, 86: return "weather-snow"
+        case 95, 96, 99: return "weather-thunder"
         default: return nil
         }
     }

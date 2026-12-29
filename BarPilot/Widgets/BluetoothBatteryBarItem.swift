@@ -33,7 +33,9 @@ class BluetoothBatteryBarItem: CustomButtonTouchBarItem {
         // space goes to the other items.
         let readings = BluetoothBattery.readings(address: address, parts: parts, in: devices)
         guard !readings.isEmpty else {
+            let wasHidden = view.isHidden
             view.setShownInBar(false)
+            if !wasHidden { previewChanges.send() }
             return
         }
         let device = devices.first { $0.address == address }
@@ -63,7 +65,9 @@ class BluetoothBatteryBarItem: CustomButtonTouchBarItem {
             "\($0.part == .main ? "battery" : $0.part.rawValue) \($0.level)%\($0.isCharging ? ", charging" : "")"
         }.joined(separator: ", ")
         view.setAccessibilityLabel("\(device?.name ?? "Bluetooth device"): \(spoken)")
+        let wasHidden = view.isHidden
         view.setShownInBar(true)
+        if wasHidden { previewChanges.send() }
     }
 
     static func icon(part: BluetoothBattery.Part, kind: BluetoothBattery.Kind) -> String {

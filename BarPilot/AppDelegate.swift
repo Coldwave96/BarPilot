@@ -16,6 +16,9 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     var isBlockedApp: Bool = false
 
     private var fileSystemSource: DispatchSourceFileSystemObject?
+    private let configWatchQueue = DispatchQueue(label: "com.coldwave96.BarPilot.configWatch")
+    private var toggleBlacklistMenuItem: NSMenuItem?
+    private lazy var legacyLaunchAtLoginController = LaunchAtLoginController()
 
     private static func appIconImage() -> NSImage? {
         if let url = Bundle.main.url(forResource: "AppIcon", withExtension: "icns"),
@@ -79,16 +82,18 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_: Notification) {
+        fileSystemSource?.cancel()
+        fileSystemSource = nil
         StatusBusServer.shared.stop()
     }
 
     @objc func updateIsBlockedApp() {
-        if let frontmostAppId = TouchBarController.shared.frontmostApplicationIdentifier {
-            isBlockedApp = AppSettings.blacklistedAppIds.firstIndex(of: frontmostAppId) != nil
-        } else {
-            isBlockedApp = false
-        }
-        createMenu()
+        let nextBlocked = TouchBarController.shared.frontmostApplicationIdentifier.map {
+            AppSettings.blacklistedAppIds.contains($0)
+        } ?? false
+        guard nextBlocked != isBlockedApp else { return }
+        isBlockedApp = nextBlocked
+        toggleBlacklistMenuItem?.state = isBlockedApp ? .on : .off
     }
 
     @objc func openPreferencesWindow(_: Any?) {
@@ -100,12 +105,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     @objc func openPreferences(_: Any?) {
-        let task = Process()
-        let appSupportDirectory = NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true).first!.appending("/BarPilot")
-        let presetPath = appSupportDirectory.appending("/items.json")
-        task.launchPath = "/usr/bin/open"
-        task.arguments = [presetPath]
-        task.launch()
+        NSWorkspace.shared.open(AppPaths.standardPresetURL)
     }
 
     @objc func toggleControlStrip(_ item: NSMenuItem) {
@@ -149,7 +149,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         dialog.canCreateDirectories = false
         dialog.allowsMultipleSelection = false
         dialog.allowedContentTypes = [UTType.json]
-        dialog.directoryURL = NSURL.fileURL(withPath: NSSearchPathForDirectoriesInDomains(.applicationSupportDirectory, .userDomainMask, true).first!.appending("/BarPilot"), isDirectory: true)
+        dialog.directoryURL = AppPaths.supportDirectoryURL
 
         if dialog.runModal() == .OK, let path = dialog.url?.path {
             TouchBarController.shared.reloadPreset(path: path)
@@ -175,8 +175,8 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             }
         } else {
             // macOS 12 (deployment target): legacy LSSharedFileList controller.
-            let controller = LaunchAtLoginController()
-            controller.setLaunchAtLogin(!controller.launchAtLogin, for: NSURL.fileURL(withPath: Bundle.main.bundlePath))
+            let controller = legacyLaunchAtLoginController
+            controller.setLaunchAtLogin(!controller.launchAtLogin, for: URL(fileURLWithPath: Bundle.main.bundlePath))
         }
         createMenu()
     }
@@ -189,7 +189,7 @@ class AppDelegate: NSObject, NSApplicationDelegate {
             default: return .off
             }
         }
-        return LaunchAtLoginController().launchAtLogin ? .on : .off
+        return legacyLaunchAtLoginController.launchAtLogin ? .on : .off
     }
 
     @objc func showAbout(_: Any?) {
@@ -226,18 +226,24 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         menu.addItem(.separator())
 
         let startAtLogin = NSMenuItem(title: NSLocalizedString("Start at login", bundle: L10n.bundle, comment: "Status menu"), action: #selector(toggleStartAtLogin(_:)), keyEquivalent: "L")
+        startAtLogin.target = self
         startAtLogin.state = launchAtLoginState
 
         let toggleBlackList = NSMenuItem(title: NSLocalizedString("Toggle current app in blacklist", bundle: L10n.bundle, comment: "Status menu"), action: #selector(toggleBlackListedApp(_:)), keyEquivalent: "B")
+        toggleBlackList.target = self
         toggleBlackList.state = isBlockedApp ? .on : .off
+        toggleBlacklistMenuItem = toggleBlackList
 
         let hideControlStrip = NSMenuItem(title: NSLocalizedString("Hide Control Strip", bundle: L10n.bundle, comment: "Status menu"), action: #selector(toggleControlStrip(_:)), keyEquivalent: "T")
+        hideControlStrip.target = self
         hideControlStrip.state = AppSettings.showControlStripState ? .off : .on
 
         let hapticFeedback = NSMenuItem(title: NSLocalizedString("Haptic Feedback", bundle: L10n.bundle, comment: "Status menu"), action: #selector(toggleHapticFeedback(_:)), keyEquivalent: "H")
+        hapticFeedback.target = self
         hapticFeedback.state = AppSettings.hapticFeedbackState ? .on : .off
 
         let multitouchGestures = NSMenuItem(title: NSLocalizedString("Volume/Brightness gestures", bundle: L10n.bundle, comment: "Status menu"), action: #selector(toggleMultitouch(_:)), keyEquivalent: "")
+        multitouchGestures.target = self
         multitouchGestures.state = AppSettings.multitouchGestures ? .on : .off
 
         let settingSeparator = NSMenuItem(title: NSLocalizedString("Settings", bundle: L10n.bundle, comment: "Status menu section header"), action: nil, keyEquivalent: "")
@@ -245,9 +251,12 @@ class AppDelegate: NSObject, NSApplicationDelegate {
 
         let prefs = menu.addItem(withTitle: NSLocalizedString("Preferences…", bundle: L10n.bundle, comment: "Status menu"), action: #selector(openPreferencesWindow(_:)), keyEquivalent: ",")
         prefs.target = self
-        menu.addItem(withTitle: NSLocalizedString("Customize Touch Bar…", bundle: L10n.bundle, comment: "Status menu"), action: #selector(openCustomizer(_:)), keyEquivalent: "K")
-        menu.addItem(withTitle: NSLocalizedString("Edit Preset File…", bundle: L10n.bundle, comment: "Status menu"), action: #selector(openPreferences(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: NSLocalizedString("Open preset", bundle: L10n.bundle, comment: "Status menu"), action: #selector(openPreset(_:)), keyEquivalent: "O")
+        let customizerItem = menu.addItem(withTitle: NSLocalizedString("Customize Touch Bar…", bundle: L10n.bundle, comment: "Status menu"), action: #selector(openCustomizer(_:)), keyEquivalent: "K")
+        customizerItem.target = self
+        let editPresetItem = menu.addItem(withTitle: NSLocalizedString("Edit Preset File…", bundle: L10n.bundle, comment: "Status menu"), action: #selector(openPreferences(_:)), keyEquivalent: "")
+        editPresetItem.target = self
+        let openPresetItem = menu.addItem(withTitle: NSLocalizedString("Open preset", bundle: L10n.bundle, comment: "Status menu"), action: #selector(openPreset(_:)), keyEquivalent: "O")
+        openPresetItem.target = self
 
         menu.addItem(NSMenuItem.separator())
         menu.addItem(settingSeparator)
@@ -263,24 +272,38 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func reloadOnDefaultConfigChanged() {
-        let file = NSURL.fileURL(withPath: standardConfigPath)
+        fileSystemSource?.cancel()
+        fileSystemSource = nil
 
-        let fd = open(file.path, O_EVTONLY)
+        let path = standardConfigPath
+        let fd = open(path, O_EVTONLY)
+        guard fd >= 0 else {
+            NSLog("BarPilot: unable to watch preset file at %@", path)
+            return
+        }
 
-        fileSystemSource = DispatchSource.makeFileSystemObjectSource(fileDescriptor: fd, eventMask: .write, queue: DispatchQueue(label: "DefaultConfigChanged"))
+        let source = DispatchSource.makeFileSystemObjectSource(
+            fileDescriptor: fd,
+            eventMask: [.write, .delete, .rename],
+            queue: configWatchQueue
+        )
 
-        fileSystemSource?.setEventHandler(handler: {
-            print("Config changed, reloading...")
+        source.setEventHandler { [weak self, weak source] in
+            let flags = source?.data ?? []
             DispatchQueue.main.async {
-                TouchBarController.shared.scheduleReload(path: file.path)
+                TouchBarController.shared.scheduleReload(path: path)
+                if flags.contains(.delete) || flags.contains(.rename) {
+                    self?.reloadOnDefaultConfigChanged()
+                }
             }
-        })
+        }
 
-        fileSystemSource?.setCancelHandler(handler: {
+        source.setCancelHandler {
             close(fd)
-        })
+        }
 
-        fileSystemSource?.resume()
+        fileSystemSource = source
+        source.resume()
     }
 }
 

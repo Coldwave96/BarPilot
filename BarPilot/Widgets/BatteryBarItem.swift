@@ -6,6 +6,7 @@
 //  Copyright © 2018 Anton Palgunov. All rights reserved.
 //
 
+import AppKit
 import Foundation
 import IOKit.ps
 
@@ -25,7 +26,7 @@ class BatteryBarItem: CustomButtonTouchBarItem {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func refresh() {
+    private func refresh() {
         attributedTitle = batteryInfo.formattedInfo()
     }
 
@@ -34,117 +35,93 @@ class BatteryBarItem: CustomButtonTouchBarItem {
     }
 }
 
-class BatteryInfo: NSObject {
-    var current: Int = 0
-    var timeToEmpty: Int = 0
-    var timeToFull: Int = 0
-    var isCharged: Bool = false
-    var isCharging: Bool = false
-    var ACPower: String = ""
-    var timeRemaining: String = ""
-    var notifyBlock: () -> Void = {}
-    var loop: CFRunLoopSource?
+private final class BatteryInfo {
+    private var hasBattery = false
+    private var current = 0
+    private var timeToEmpty = 0
+    private var timeToFull = 0
+    private var isCharging = false
+    private var powerSourceState = ""
+    private var notifyBlock: () -> Void = {}
+    private var loop: CFRunLoopSource?
 
     func start(notifyBlock: @escaping () -> Void) {
         self.notifyBlock = notifyBlock
-        let opaque = Unmanaged.passUnretained(self).toOpaque()
-        let context = UnsafeMutableRawPointer(opaque)
+        let context = Unmanaged.passUnretained(self).toOpaque()
         loop = IOPSNotificationCreateRunLoopSource({ context in
-            guard let ctx = context else {
-                return
-            }
-
-            let watcher = Unmanaged<BatteryInfo>.fromOpaque(ctx).takeUnretainedValue()
-            watcher.notifyBlock()
-        }, context).takeRetainedValue() as CFRunLoopSource
+            guard let context else { return }
+            Unmanaged<BatteryInfo>.fromOpaque(context).takeUnretainedValue().notifyBlock()
+        }, context).takeRetainedValue()
         CFRunLoopAddSource(CFRunLoopGetMain(), loop, CFRunLoopMode.defaultMode)
     }
 
     func stop() {
         notifyBlock = {}
-        guard let loop = self.loop else {
-            return
-        }
+        guard let loop else { return }
         CFRunLoopRemoveSource(CFRunLoopGetMain(), loop, CFRunLoopMode.defaultMode)
         self.loop = nil
     }
 
-    func getPSInfo() {
+    private func readPowerSourceInfo() {
+        hasBattery = false
+        current = 0
+        timeToEmpty = 0
+        timeToFull = 0
+        isCharging = false
+        powerSourceState = ""
+
         let psInfo = IOPSCopyPowerSourcesInfo().takeRetainedValue()
         let psList = IOPSCopyPowerSourcesList(psInfo).takeRetainedValue() as [CFTypeRef]
 
         for ps in psList {
-            if let psDesc = IOPSGetPowerSourceDescription(psInfo, ps).takeUnretainedValue() as? [String: Any] {
-                if let current = psDesc[kIOPSCurrentCapacityKey] as? Int {
-                    self.current = current
-                }
-
-                if let timeToEmpty = psDesc[kIOPSTimeToEmptyKey] as? Int {
-                    self.timeToEmpty = timeToEmpty
-                }
-
-                if let timeToFull = psDesc[kIOPSTimeToFullChargeKey] as? Int {
-                    self.timeToFull = timeToFull
-                }
-
-                if let isCharged = psDesc[kIOPSIsChargedKey] as? Bool {
-                    self.isCharged = isCharged
-                }
-
-                if let isCharging = psDesc[kIOPSIsChargingKey] as? Bool {
-                    self.isCharging = isCharging
-                }
-
-                if let ACPower = psDesc[kIOPSPowerSourceStateKey] as? String {
-                    self.ACPower = ACPower
-                }
-            }
+            guard let psDesc = IOPSGetPowerSourceDescription(psInfo, ps)?.takeUnretainedValue() as? [String: Any],
+                  (psDesc[kIOPSTypeKey] as? String) == kIOPSInternalBatteryType else { continue }
+            hasBattery = true
+            current = psDesc[kIOPSCurrentCapacityKey] as? Int ?? 0
+            timeToEmpty = psDesc[kIOPSTimeToEmptyKey] as? Int ?? 0
+            timeToFull = psDesc[kIOPSTimeToFullChargeKey] as? Int ?? 0
+            isCharging = psDesc[kIOPSIsChargingKey] as? Bool ?? false
+            powerSourceState = psDesc[kIOPSPowerSourceStateKey] as? String ?? ""
+            break
         }
     }
 
-    func getFormattedTime(time: Int) -> String {
-        if time > 0 {
-            let timeFormatted = NSString(format: " %d:%02d", time / 60, time % 60) as String
-            return timeFormatted
-        }
-
-        return ""
+    private func formattedTime(_ minutes: Int) -> String {
+        guard minutes > 0 else { return "" }
+        return String(format: " %d:%02d", minutes / 60, minutes % 60)
     }
 
-    public func formattedInfo() -> NSAttributedString {
-        var title = ""
-        var charging = false
-        getPSInfo()
-
-        if ACPower == "AC Power" {
-            charging = current < 100
-            timeRemaining = getFormattedTime(time: timeToFull)
-        } else {
-            timeRemaining = getFormattedTime(time: timeToEmpty)
+    func formattedInfo() -> NSAttributedString {
+        readPowerSourceInfo()
+        guard hasBattery else {
+            return "AC".defaultTouchbarAttributedString
         }
 
-        title += String(current) + "%"
-
-        var color = NSColor.white
-        if current <= 10 && ACPower != "AC Power" {
-            color = NSColor.red
-        }
+        let onAC = powerSourceState == kIOPSACPowerValue
+        let timeRemaining = formattedTime(onAC ? timeToFull : timeToEmpty)
+        let color: NSColor = (current <= 10 && !onAC) ? .red : .white
 
         let font = NSFont.systemFont(ofSize: 15)
         let attributes: [NSAttributedString.Key: Any] = [.foregroundColor: color, .font: font, .baselineOffset: 1]
         let newTitle = NSMutableAttributedString()
-        let iconName = charging ? "battery-charging" : "battery"
+        let iconName = isCharging ? "battery-charging" : "battery"
         if let icon = IconLibrary.inlineIcon(iconName, color: color, font: font) {
             newTitle.append(icon)
             newTitle.addAttributes([.baselineOffset: 1], range: NSRange(location: 0, length: newTitle.length))
             newTitle.append(NSAttributedString(string: " ", attributes: attributes))
-        } else if charging {
+        } else if isCharging {
             newTitle.append(NSAttributedString(string: "⚡️", attributes: attributes))
         }
-        newTitle.append(NSAttributedString(string: title as String, attributes: attributes))
+        newTitle.append(NSAttributedString(string: "\(current)%", attributes: attributes))
         let mainLength = newTitle.length
-        let newTitleSecond = NSMutableAttributedString(string: timeRemaining as String, attributes: [NSAttributedString.Key.foregroundColor: color, NSAttributedString.Key.font: NSFont.systemFont(ofSize: 8, weight: .regular), NSAttributedString.Key.baselineOffset: 7])
-        newTitle.append(newTitleSecond)
+        if !timeRemaining.isEmpty {
+            let subAttrs: [NSAttributedString.Key: Any] = [
+                .foregroundColor: color,
+                .font: NSFont.systemFont(ofSize: 8, weight: .regular),
+                .baselineOffset: 7,
+            ]
+            newTitle.append(NSAttributedString(string: timeRemaining, attributes: subAttrs))
+        }
         newTitle.setAlignment(.center, range: NSRange(location: 0, length: mainLength))
         return newTitle
     }

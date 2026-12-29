@@ -6,148 +6,110 @@
 //  Copyright © 2019 Anton Palgunov. All rights reserved.
 //
 
+import AppKit
+import Darwin
 import Foundation
 
-class NetworkBarItem: CustomButtonTouchBarItem, Widget {
-    static var name: String = "network"
-    static var identifier: String = "com.coldwave96.BarPilot.network"
-    
+class NetworkBarItem: CustomButtonTouchBarItem {
+    private static let titleFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: .light)
+
     private let flip: Bool
-    private let process = Process()
-    private let pipe = Pipe()
-    private var dataObserver: NSObjectProtocol?
     private let units: String
-    
+    private var timer: Timer?
+    private var previousSample: (inBytes: UInt64, outBytes: UInt64, time: TimeInterval)?
+
     init(identifier: NSTouchBarItem.Identifier, flip: Bool = false, units: String) {
         self.flip = flip
         self.units = units
         super.init(identifier: identifier, title: " ")
-        startMonitoringProcess()
+        previousSample = Self.readByteCounters()
+        timer = Timer.widgetTimer(every: 1) { [weak self] in self?.sample() }
     }
 
     required init?(coder _: NSCoder) {
         fatalError("init(coder:) has not been implemented")
     }
 
-    private func startMonitoringProcess() {
-        process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
-        process.arguments = ["netstat", "-w1", "-l", "en0"]
-        process.standardOutput = pipe
-        let handle = pipe.fileHandleForReading
-        dataObserver = NotificationCenter.default.addObserver(forName: .NSFileHandleDataAvailable, object: handle,
-                                                               queue: .main) { [weak self] _ in
-            guard let self else { return }
-            let data = handle.availableData
-            guard !data.isEmpty else { return }
-            for line in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline) {
-                let fields = line.split(whereSeparator: \.isWhitespace)
-                if fields.count >= 6, let down = UInt64(fields[2]), let up = UInt64(fields[5]) {
-                    self.setTitle(up: self.getHumanizeSize(speed: up), down: self.getHumanizeSize(speed: down))
-                }
-            }
-            handle.waitForDataInBackgroundAndNotify(forModes: [.common])
-        }
-        do {
-            try process.run()
-            handle.waitForDataInBackgroundAndNotify(forModes: [.common])
-        } catch {
-            title = "error"
-        }
-    }
-
     deinit {
-        if let dataObserver { NotificationCenter.default.removeObserver(dataObserver) }
-        if process.isRunning { process.terminate() }
-        try? pipe.fileHandleForReading.close()
+        timer?.invalidate()
     }
 
-    func getHumanizeSize(speed: UInt64) -> String {
-        let humanText: String
-        
-        func speedB(speed: UInt64)-> String {
-            return String(format: "%.0f", Double(speed)) + " B/s"
+    private func sample() {
+        guard let current = Self.readByteCounters() else { return }
+        defer { previousSample = current }
+        guard let previous = previousSample else { return }
+        let dt = current.time - previous.time
+        guard dt > 0 else { return }
+
+        let downDelta = current.inBytes >= previous.inBytes ? current.inBytes - previous.inBytes : 0
+        let upDelta = current.outBytes >= previous.outBytes ? current.outBytes - previous.outBytes : 0
+        let downRate = UInt64(Double(downDelta) / dt)
+        let upRate = UInt64(Double(upDelta) / dt)
+        setTitle(up: formattedSpeed(upRate), down: formattedSpeed(downRate))
+    }
+
+    private static func readByteCounters() -> (inBytes: UInt64, outBytes: UInt64, time: TimeInterval)? {
+        var list: UnsafeMutablePointer<ifaddrs>?
+        guard getifaddrs(&list) == 0, let first = list else { return nil }
+        defer { freeifaddrs(list) }
+
+        var totalIn: UInt64 = 0
+        var totalOut: UInt64 = 0
+        var pointer: UnsafeMutablePointer<ifaddrs>? = first
+        while let current = pointer {
+            let flags = Int32(current.pointee.ifa_flags)
+            let isUp = (flags & IFF_UP) != 0
+            let isLoopback = (flags & IFF_LOOPBACK) != 0
+            if isUp && !isLoopback,
+               let addr = current.pointee.ifa_addr, addr.pointee.sa_family == UInt8(AF_LINK),
+               let data = current.pointee.ifa_data?.assumingMemoryBound(to: if_data.self) {
+                totalIn &+= UInt64(data.pointee.ifi_ibytes)
+                totalOut &+= UInt64(data.pointee.ifi_obytes)
+            }
+            pointer = current.pointee.ifa_next
         }
-        
-        func speedKB(speed: UInt64)-> String {
-            return String(format: "%.1f", Double(speed) / 1024) + " KB/s"
-        }
-        
-        func speedMB(speed: UInt64)-> String {
-            return String(format: "%.1f", Double(speed) / (1024 * 1024)) + " MB/s"
-        }
-        
-        func speedGB(speed: UInt64)-> String {
-            return String(format: "%.2f", Double(speed) / (1024 * 1024 * 1024)) + " GB/s"
-        }
-        
-        switch self.units {
+        return (totalIn, totalOut, ProcessInfo.processInfo.systemUptime)
+    }
+
+    private func formattedSpeed(_ speed: UInt64) -> String {
+        let value = Double(speed)
+        switch units {
         case "B/s":
-            humanText = speedB(speed: speed)
+            return String(format: "%.0f B/s", value)
         case "KB/s":
-            humanText = speedKB(speed: speed)
+            return String(format: "%.1f KB/s", value / 1024)
         case "MB/s":
-            humanText = speedMB(speed: speed)
+            return String(format: "%.1f MB/s", value / (1024 * 1024))
         case "GB/s":
-            humanText = speedGB(speed: speed)
+            return String(format: "%.2f GB/s", value / (1024 * 1024 * 1024))
         default:
             if speed < 1024 {
-                humanText = speedB(speed: speed)
-            } else if speed < (1024 * 1024) {
-                humanText = speedKB(speed: speed)
-            } else if speed < (1024 * 1024 * 1024) {
-                humanText = speedMB(speed: speed)
+                return String(format: "%.0f B/s", value)
+            } else if speed < 1024 * 1024 {
+                return String(format: "%.1f KB/s", value / 1024)
+            } else if speed < 1024 * 1024 * 1024 {
+                return String(format: "%.1f MB/s", value / (1024 * 1024))
             } else {
-                humanText = speedGB(speed: speed)
+                return String(format: "%.2f GB/s", value / (1024 * 1024 * 1024))
             }
         }
+    }
 
-        return humanText
+    private func appendSpeed(to target: NSMutableAttributedString, arrow: String, color: NSColor, text: String, newline: Bool) {
+        let prefix = newline ? "\n" + arrow : arrow
+        target.append(NSAttributedString(string: prefix, attributes: [.foregroundColor: color, .font: Self.titleFont]))
+        target.append(NSAttributedString(string: text, attributes: [.font: Self.titleFont]))
     }
-    
-    func appendUpSpeed(appendString: NSMutableAttributedString, up: String, titleFont: NSFont, newStr: Bool = false) {
-        appendString.append(NSMutableAttributedString(
-            string: newStr ? "\n↑" : "↑",
-            attributes: [
-                NSAttributedString.Key.foregroundColor: NSColor.blue,
-                NSAttributedString.Key.font: titleFont,
-                ]))
-        
-        appendString.append(NSMutableAttributedString(
-            string: up,
-            attributes: [
-                NSAttributedString.Key.font: titleFont,
-                ]))
-    }
-    
-    func appendDownSpeed(appendString: NSMutableAttributedString, down: String, titleFont: NSFont, newStr: Bool = false) {
-        appendString.append(NSMutableAttributedString(
-            string: newStr ? "\n↓" : "↓",
-            attributes: [
-                NSAttributedString.Key.foregroundColor: NSColor.red,
-                NSAttributedString.Key.font: titleFont,
-                ]))
-            
-            appendString.append(NSMutableAttributedString(
-                string: down,
-                attributes: [
-                    NSAttributedString.Key.font: titleFont
-                ]))
-    }
-    
-    func setTitle(up: String, down: String) {
-        let titleFont = NSFont.monospacedDigitSystemFont(ofSize: 12, weight: NSFont.Weight.light)
-        
-        let newTitle: NSMutableAttributedString = NSMutableAttributedString(string: "")
-        
-        if (self.flip) {
-            appendUpSpeed(appendString: newTitle, up: up, titleFont: titleFont)
-            appendDownSpeed(appendString: newTitle, down: down, titleFont: titleFont, newStr: true)
+
+    private func setTitle(up: String, down: String) {
+        let newTitle = NSMutableAttributedString()
+        if flip {
+            appendSpeed(to: newTitle, arrow: "↑", color: .blue, text: up, newline: false)
+            appendSpeed(to: newTitle, arrow: "↓", color: .red, text: down, newline: true)
         } else {
-            appendDownSpeed(appendString: newTitle, down: down, titleFont: titleFont)
-            appendUpSpeed(appendString: newTitle, up: up, titleFont: titleFont, newStr: true)
+            appendSpeed(to: newTitle, arrow: "↓", color: .red, text: down, newline: false)
+            appendSpeed(to: newTitle, arrow: "↑", color: .blue, text: up, newline: true)
         }
-        
-        
-        self.attributedTitle = newTitle
+        attributedTitle = newTitle
     }
 }

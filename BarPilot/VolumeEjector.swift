@@ -276,14 +276,15 @@ enum VolumeEjector {
         while attempt == 0 || Date().timeIntervalSince(start) < retryWindow {
             defer { attempt += 1 }
             if attempt > 0 { Thread.sleep(forTimeInterval: retryDelay) }
-            if attempt > 0, isGone(volume, imagePath: imagePath) {
+            let currentImages = diskImages()
+            if attempt > 0, isGone(volume, imagePath: imagePath, in: currentImages) {
                 log("\"\(volume.name)\" is gone after try \(attempt)")
                 return
             }
             do {
                 // Best effort: such an image may be gone already, or be detaching. If it still blocks the volume,
                 // the step below fails with the real reason.
-                for image in diskImages() where image.isStored(on: volume) {
+                for image in currentImages where image.isStored(on: volume) {
                     if let device = image.device { _ = try? run("/usr/sbin/diskutil", ["eject", device]) }
                 }
                 switch action {
@@ -291,7 +292,7 @@ enum VolumeEjector {
                     try run("/usr/sbin/diskutil", ["eject", disk])
                 case let .detachImage(disk):
                     // The image's current device, in case it was attached again under another number.
-                    let current = imagePath.flatMap { path in diskImages().first { $0.imagePath == path }?.device }
+                    let current = imagePath.flatMap { path in currentImages.first { $0.imagePath == path }?.device }
                     try run("/usr/sbin/diskutil", ["eject", current ?? disk])
                 case .unmountVolume:
                     try run("/usr/sbin/diskutil", ["unmount", volume.path])
@@ -311,6 +312,12 @@ enum VolumeEjector {
         throw lastError ?? NSError(domain: "BarPilot.Eject", code: 1)
     }
 
+    private static func isGone(_ volume: Volume, imagePath: String?, in images: [DiskImage]) -> Bool {
+        guard !isMountPoint(volume.path) else { return false }
+        guard let imagePath else { return true }
+        return !images.contains { $0.imagePath == imagePath }
+    }
+
     @discardableResult
     private static func run(_ tool: String, _ arguments: [String]) throws -> Data {
         let process = Process()
@@ -321,9 +328,19 @@ enum VolumeEjector {
         process.standardOutput = output
         process.standardError = errors
         try process.run()
+
+        // Drain stderr concurrently to avoid a two-pipe deadlock if stderr fills the pipe buffer.
+        var message = Data()
+        let errGroup = DispatchGroup()
+        errGroup.enter()
+        DispatchQueue.global(qos: .utility).async {
+            message = errors.fileHandleForReading.readDataToEndOfFile()
+            errGroup.leave()
+        }
         let data = output.fileHandleForReading.readDataToEndOfFile()
-        let message = errors.fileHandleForReading.readDataToEndOfFile()
+        errGroup.wait()
         process.waitUntilExit()
+
         guard process.terminationStatus == 0 else {
             let text = String(decoding: message.isEmpty ? data : message, as: UTF8.self).trimmingCharacters(in: .whitespacesAndNewlines)
             throw NSError(domain: "BarPilot.Eject", code: Int(process.terminationStatus),
@@ -397,11 +414,15 @@ extension VolumeEjector {
         return String(cString: buffer)
     }
 
-    static func ownerUID(of pid: pid_t) -> uid_t? {
+    private static func bsdInfo(of pid: pid_t) -> proc_bsdinfo? {
         var info = proc_bsdinfo()
         let size = Int32(MemoryLayout<proc_bsdinfo>.size)
         guard proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) == size else { return nil }
-        return info.pbi_uid
+        return info
+    }
+
+    static func ownerUID(of pid: pid_t) -> uid_t? {
+        bsdInfo(of: pid)?.pbi_uid
     }
 
     /// Children, grandchildren, … of a process, deepest first. uv starts the tool's Python as a child, and the
@@ -451,10 +472,8 @@ extension VolumeEjector {
     }
 
     private static func isZombie(_ pid: pid_t) -> Bool {
-        var info = proc_bsdinfo()
-        let size = Int32(MemoryLayout<proc_bsdinfo>.size)
-        // proc_pidinfo fails for a zombie; kill(0) still succeeds for it.
-        return proc_pidinfo(pid, PROC_PIDTBSDINFO, 0, &info, size) != size || info.pbi_status == UInt32(SZOMB)
+        guard let info = bsdInfo(of: pid) else { return true }
+        return info.pbi_status == UInt32(SZOMB)
     }
 }
 

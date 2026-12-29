@@ -30,9 +30,11 @@ fi
 
 /usr/bin/python3 - "$SOCK_PATH" "$@" <<'PY'
 import json
+import math
 import socket
 import sys
 
+VALID_STATES = {"idle", "working", "waiting", "done", "error"}
 sock_path = sys.argv[1]
 args = sys.argv[2:]
 
@@ -40,15 +42,19 @@ if args[0].lstrip().startswith("{"):
     raw = args[0]
     try:
         parsed = json.loads(raw)
-        if not isinstance(parsed, dict) or "state" not in parsed:
-            raise ValueError("JSON object must include 'state'")
-        payload = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"))
+        if not isinstance(parsed, dict) or parsed.get("state") not in VALID_STATES:
+            raise ValueError("JSON object must include valid 'state' (idle|working|waiting|done|error)")
+        if "ttl" in parsed and parsed["ttl"] is not None:
+            ttl = parsed["ttl"]
+            if not isinstance(ttl, (int, float)) or isinstance(ttl, bool) or not math.isfinite(ttl) or ttl < 0:
+                raise ValueError("'ttl' must be a non-negative finite number")
+        payload = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     except Exception as exc:
         print(f"Error: invalid JSON payload: {exc}", file=sys.stderr)
         sys.exit(1)
 else:
     state = args[0]
-    if state not in {"idle", "working", "waiting", "done", "error"}:
+    if state not in VALID_STATES:
         print(f"Error: unknown state '{state}'. Expected: idle, working, waiting, done, error.", file=sys.stderr)
         sys.exit(1)
     obj = {"state": state}
@@ -58,11 +64,14 @@ else:
         obj["app"] = args[2]
     if len(args) >= 4 and args[3] != "":
         try:
-            obj["ttl"] = float(args[3])
+            ttl = float(args[3])
+            if not math.isfinite(ttl) or ttl < 0:
+                raise ValueError("non-finite or negative")
+            obj["ttl"] = ttl
         except ValueError:
-            print(f"Error: invalid ttl '{args[3]}' (expected number of seconds).", file=sys.stderr)
+            print(f"Error: invalid ttl '{args[3]}' (expected non-negative finite number of seconds).", file=sys.stderr)
             sys.exit(1)
-    payload = json.dumps(obj, ensure_ascii=False, separators=(",", ":"))
+    payload = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 try:
     with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as client:

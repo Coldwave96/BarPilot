@@ -6,16 +6,16 @@ class TimeTouchBarItem: CustomButtonTouchBarItem {
 
     init(identifier: NSTouchBarItem.Identifier, formatTemplate: String, timeZone: String? = nil, locale: String? = nil) {
         dateFormatter.dateFormat = formatTemplate
-        if let locale = locale {
+        if let locale, !locale.isEmpty {
             dateFormatter.locale = Locale(identifier: locale)
         }
-        if let abbr = timeZone {
-            dateFormatter.timeZone = TimeZone(abbreviation: abbr)
+        if let tzName = timeZone, !tzName.isEmpty {
+            dateFormatter.timeZone = TimeZone(identifier: tzName) ?? TimeZone(abbreviation: tzName)
         }
         super.init(identifier: identifier, title: " ")
         image = IconLibrary.image(named: "clock")
-        timer = Timer.widgetTimer(every: 1) { [weak self] in self?.updateTime() }
         isBordered = false
+        timer = Timer.widgetTimer(every: 1) { [weak self] in self?.updateTime() }
         updateTime()
     }
 
@@ -25,7 +25,9 @@ class TimeTouchBarItem: CustomButtonTouchBarItem {
         fatalError("init(coder:) has not been implemented")
     }
 
-    @objc func updateTime() {
-        title = dateFormatter.string(from: Date())
+    private func updateTime() {
+        let formatted = dateFormatter.string(from: Date())
+        guard formatted != title else { return }
+        title = formatted
     }
 }
