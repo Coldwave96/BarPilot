@@ -8,15 +8,19 @@
 
 import Cocoa
 import ServiceManagement
-import UniformTypeIdentifiers
 
 @NSApplicationMain
-class AppDelegate: NSObject, NSApplicationDelegate {
+class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     var isBlockedApp: Bool = false
 
     private var fileSystemSource: DispatchSourceFileSystemObject?
     private let configWatchQueue = DispatchQueue(label: "com.coldwave96.BarPilot.configWatch")
+    private var petSubmenu: NSMenu?
+    private var aiProfileSubmenu: NSMenu?
+    private var startAtLoginMenuItem: NSMenuItem?
+    private var hapticMenuItem: NSMenuItem?
+    private var hideControlStripMenuItem: NSMenuItem?
     private var toggleBlacklistMenuItem: NSMenuItem?
     private lazy var legacyLaunchAtLoginController = LaunchAtLoginController()
 
@@ -104,8 +108,37 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         CustomizerWindowController.shared.show()
     }
 
-    @objc func openPreferences(_: Any?) {
-        NSWorkspace.shared.open(AppPaths.standardPresetURL)
+    @objc func reloadConfiguration(_: Any?) {
+        TouchBarController.shared.reloadStandardConfig()
+    }
+
+    @objc func selectPetSpecies(_ item: NSMenuItem) {
+        guard let raw = item.representedObject as? String,
+              let species = PetSpecies(rawValue: raw) else { return }
+        PetPreferences.species = species
+    }
+
+    @objc func resetPetToIdle(_: Any?) {
+        StatusBusStore.shared.resetToIdle()
+    }
+
+    @objc func selectAIProfile(_ item: NSMenuItem) {
+        guard let profileID = item.representedObject as? String else { return }
+        _ = AIProfileStore.shared.selectProfile(id: profileID)
+    }
+
+    @objc func copyZshHook(_: Any?) {
+        HookIntegrations.copyZshHook()
+    }
+
+    @objc func copyAgentHook(_ item: NSMenuItem) {
+        guard let raw = item.representedObject as? String,
+              let target = AIAgentHookTarget(rawValue: raw) else { return }
+        HookIntegrations.copyAgentHook(for: target)
+    }
+
+    @objc func copySocketTestCommand(_: Any?) {
+        HookIntegrations.copySocketTestCommand()
     }
 
     @objc func toggleControlStrip(_ item: NSMenuItem) {
@@ -131,29 +164,6 @@ class AppDelegate: NSObject, NSApplicationDelegate {
     @objc func toggleHapticFeedback(_ item: NSMenuItem) {
         item.state = item.state == .on ? .off : .on
         AppSettings.hapticFeedbackState = item.state == .on
-    }
-
-    @objc func toggleMultitouch(_ item: NSMenuItem) {
-        item.state = item.state == .on ? .off : .on
-        AppSettings.multitouchGestures = item.state == .on
-        TouchBarController.shared.basicView?.legacyGesturesEnabled = item.state == .on
-    }
-
-    @objc func openPreset(_: Any?) {
-        let dialog = NSOpenPanel()
-
-        dialog.title = NSLocalizedString("Choose a items.json file", bundle: L10n.bundle, comment: "Open preset panel title")
-        dialog.showsResizeIndicator = true
-        dialog.showsHiddenFiles = true
-        dialog.canChooseDirectories = false
-        dialog.canCreateDirectories = false
-        dialog.allowsMultipleSelection = false
-        dialog.allowedContentTypes = [UTType.json]
-        dialog.directoryURL = AppPaths.supportDirectoryURL
-
-        if dialog.runModal() == .OK, let path = dialog.url?.path {
-            TouchBarController.shared.reloadPreset(path: path)
-        }
     }
 
     @objc func toggleStartAtLogin(_: Any?) {
@@ -219,55 +229,150 @@ class AppDelegate: NSObject, NSApplicationDelegate {
         NSApp.activate(ignoringOtherApps: true)
     }
 
+    private func petMenuItem() -> NSMenuItem {
+        let submenu = NSMenu()
+        for species in PetSpecies.allCases {
+            let item = NSMenuItem(title: species.localizedName, action: #selector(selectPetSpecies(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = species.rawValue
+            item.image = PilotPetRenderer.previewImage(species: species, size: NSSize(width: 16, height: 16))
+            item.state = PetPreferences.species == species ? .on : .off
+            submenu.addItem(item)
+        }
+        submenu.addItem(.separator())
+        let resetItem = NSMenuItem(title: NSLocalizedString("Reset Pet to Idle", bundle: L10n.bundle, comment: "Status menu"), action: #selector(resetPetToIdle(_:)), keyEquivalent: "")
+        resetItem.target = self
+        submenu.addItem(resetItem)
+        petSubmenu = submenu
+
+        let parent = NSMenuItem(title: NSLocalizedString("Pet", bundle: L10n.bundle, comment: "Status menu submenu"), action: nil, keyEquivalent: "")
+        parent.submenu = submenu
+        return parent
+    }
+
+    private func rebuildAIProfileSubmenu(_ submenu: NSMenu) {
+        submenu.removeAllItems()
+        let activeID = AIProfileStore.shared.activeProfile.id
+        for profile in AIProfileStore.shared.loadProfiles() {
+            let item = NSMenuItem(title: profile.name, action: #selector(selectAIProfile(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = profile.id
+            item.state = profile.id == activeID ? .on : .off
+            submenu.addItem(item)
+        }
+    }
+
+    private func aiProfileMenuItem() -> NSMenuItem {
+        let submenu = NSMenu()
+        rebuildAIProfileSubmenu(submenu)
+        aiProfileSubmenu = submenu
+
+        let parent = NSMenuItem(title: NSLocalizedString("AI Profile", bundle: L10n.bundle, comment: "Status menu submenu"), action: nil, keyEquivalent: "")
+        parent.submenu = submenu
+        return parent
+    }
+
+    private func copyHookMenuItem() -> NSMenuItem {
+        let submenu = NSMenu()
+
+        let zshTitle = "\(L10n.tr("zsh Hook")) (~/.zshrc)"
+        let zshItem = NSMenuItem(title: zshTitle, action: #selector(copyZshHook(_:)), keyEquivalent: "")
+        zshItem.target = self
+        submenu.addItem(zshItem)
+
+        submenu.addItem(.separator())
+
+        for target in AIAgentHookTarget.allCases {
+            let item = NSMenuItem(title: "\(target.displayName) (\(target.configPath))", action: #selector(copyAgentHook(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = target.rawValue
+            submenu.addItem(item)
+        }
+
+        submenu.addItem(.separator())
+
+        let testItem = NSMenuItem(title: NSLocalizedString("Copy Test Command", bundle: L10n.bundle, comment: "Status menu"), action: #selector(copySocketTestCommand(_:)), keyEquivalent: "")
+        testItem.target = self
+        submenu.addItem(testItem)
+
+        let parent = NSMenuItem(title: NSLocalizedString("Copy Hook", bundle: L10n.bundle, comment: "Status menu submenu"), action: nil, keyEquivalent: "")
+        parent.submenu = submenu
+        return parent
+    }
+
+    func menuWillOpen(_: NSMenu) {
+        if let petSubmenu {
+            let current = PetPreferences.species
+            for item in petSubmenu.items {
+                if let raw = item.representedObject as? String, let species = PetSpecies(rawValue: raw) {
+                    item.state = species == current ? .on : .off
+                }
+            }
+        }
+        if let aiProfileSubmenu {
+            rebuildAIProfileSubmenu(aiProfileSubmenu)
+        }
+        startAtLoginMenuItem?.state = launchAtLoginState
+        hapticMenuItem?.state = AppSettings.hapticFeedbackState ? .on : .off
+        hideControlStripMenuItem?.state = AppSettings.showControlStripState ? .off : .on
+        toggleBlacklistMenuItem?.state = isBlockedApp ? .on : .off
+    }
+
     func createMenu() {
         let menu = NSMenu()
-        let about = menu.addItem(withTitle: NSLocalizedString("About BarPilot", bundle: L10n.bundle, comment: "Status menu"), action: #selector(showAbout(_:)), keyEquivalent: "")
-        about.target = self
+        menu.delegate = self
+
+        // Section 1: Core actions
+        let prefs = menu.addItem(withTitle: NSLocalizedString("Preferences…", bundle: L10n.bundle, comment: "Status menu"), action: #selector(openPreferencesWindow(_:)), keyEquivalent: ",")
+        prefs.target = self
+        let customizerItem = menu.addItem(withTitle: NSLocalizedString("Customize Touch Bar…", bundle: L10n.bundle, comment: "Status menu"), action: #selector(openCustomizer(_:)), keyEquivalent: "K")
+        customizerItem.target = self
+        let reloadItem = menu.addItem(withTitle: NSLocalizedString("Reload Configuration", bundle: L10n.bundle, comment: "Status menu"), action: #selector(reloadConfiguration(_:)), keyEquivalent: "r")
+        reloadItem.target = self
+
         menu.addItem(.separator())
 
+        // Section 2: BarPilot quick submenus
+        menu.addItem(petMenuItem())
+        menu.addItem(aiProfileMenuItem())
+        menu.addItem(copyHookMenuItem())
+
+        menu.addItem(.separator())
+
+        // Section 3: Quick toggles & language
         let startAtLogin = NSMenuItem(title: NSLocalizedString("Start at login", bundle: L10n.bundle, comment: "Status menu"), action: #selector(toggleStartAtLogin(_:)), keyEquivalent: "L")
         startAtLogin.target = self
         startAtLogin.state = launchAtLoginState
+        startAtLoginMenuItem = startAtLogin
+
+        let hapticFeedback = NSMenuItem(title: NSLocalizedString("Haptic Feedback", bundle: L10n.bundle, comment: "Status menu"), action: #selector(toggleHapticFeedback(_:)), keyEquivalent: "H")
+        hapticFeedback.target = self
+        hapticFeedback.state = AppSettings.hapticFeedbackState ? .on : .off
+        hapticMenuItem = hapticFeedback
+
+        let hideControlStrip = NSMenuItem(title: NSLocalizedString("Hide Control Strip", bundle: L10n.bundle, comment: "Status menu"), action: #selector(toggleControlStrip(_:)), keyEquivalent: "T")
+        hideControlStrip.target = self
+        hideControlStrip.state = AppSettings.showControlStripState ? .off : .on
+        hideControlStripMenuItem = hideControlStrip
 
         let toggleBlackList = NSMenuItem(title: NSLocalizedString("Toggle current app in blacklist", bundle: L10n.bundle, comment: "Status menu"), action: #selector(toggleBlackListedApp(_:)), keyEquivalent: "B")
         toggleBlackList.target = self
         toggleBlackList.state = isBlockedApp ? .on : .off
         toggleBlacklistMenuItem = toggleBlackList
 
-        let hideControlStrip = NSMenuItem(title: NSLocalizedString("Hide Control Strip", bundle: L10n.bundle, comment: "Status menu"), action: #selector(toggleControlStrip(_:)), keyEquivalent: "T")
-        hideControlStrip.target = self
-        hideControlStrip.state = AppSettings.showControlStripState ? .off : .on
-
-        let hapticFeedback = NSMenuItem(title: NSLocalizedString("Haptic Feedback", bundle: L10n.bundle, comment: "Status menu"), action: #selector(toggleHapticFeedback(_:)), keyEquivalent: "H")
-        hapticFeedback.target = self
-        hapticFeedback.state = AppSettings.hapticFeedbackState ? .on : .off
-
-        let multitouchGestures = NSMenuItem(title: NSLocalizedString("Volume/Brightness gestures", bundle: L10n.bundle, comment: "Status menu"), action: #selector(toggleMultitouch(_:)), keyEquivalent: "")
-        multitouchGestures.target = self
-        multitouchGestures.state = AppSettings.multitouchGestures ? .on : .off
-
-        let settingSeparator = NSMenuItem(title: NSLocalizedString("Settings", bundle: L10n.bundle, comment: "Status menu section header"), action: nil, keyEquivalent: "")
-        settingSeparator.isEnabled = false
-
-        let prefs = menu.addItem(withTitle: NSLocalizedString("Preferences…", bundle: L10n.bundle, comment: "Status menu"), action: #selector(openPreferencesWindow(_:)), keyEquivalent: ",")
-        prefs.target = self
-        let customizerItem = menu.addItem(withTitle: NSLocalizedString("Customize Touch Bar…", bundle: L10n.bundle, comment: "Status menu"), action: #selector(openCustomizer(_:)), keyEquivalent: "K")
-        customizerItem.target = self
-        let editPresetItem = menu.addItem(withTitle: NSLocalizedString("Edit Preset File…", bundle: L10n.bundle, comment: "Status menu"), action: #selector(openPreferences(_:)), keyEquivalent: "")
-        editPresetItem.target = self
-        let openPresetItem = menu.addItem(withTitle: NSLocalizedString("Open preset", bundle: L10n.bundle, comment: "Status menu"), action: #selector(openPreset(_:)), keyEquivalent: "O")
-        openPresetItem.target = self
-
-        menu.addItem(NSMenuItem.separator())
-        menu.addItem(settingSeparator)
+        menu.addItem(startAtLogin)
         menu.addItem(hapticFeedback)
         menu.addItem(hideControlStrip)
         menu.addItem(toggleBlackList)
-        menu.addItem(startAtLogin)
-        menu.addItem(multitouchGestures)
         menu.addItem(languageMenuItem())
-        menu.addItem(NSMenuItem.separator())
+
+        menu.addItem(.separator())
+
+        // Section 4: Footer
+        let about = menu.addItem(withTitle: NSLocalizedString("About BarPilot", bundle: L10n.bundle, comment: "Status menu"), action: #selector(showAbout(_:)), keyEquivalent: "")
+        about.target = self
         menu.addItem(withTitle: NSLocalizedString("Quit", bundle: L10n.bundle, comment: "Status menu"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+
         statusItem.menu = menu
     }
 

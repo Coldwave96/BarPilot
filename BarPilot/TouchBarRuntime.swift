@@ -594,3 +594,15 @@ enum PreviewSlidePlanner {
         return (offsets, CGRect(x: gapX ?? x, y: 0, width: width, height: TouchBarMetrics.height))
     }
 }
+
+/// Inserts a thin visual separator between general center items and app-specific (`matchAppId`) items.
+enum CenterSeparatorPlanner {
+    static func separatorInsertionIndices(isAppSpecific flags: [Bool]) -> [Int] {
+        guard flags.count > 1 else { return [] }
+        var indices: [Int] = []
+        for index in 1 ..< flags.count where flags[index] != flags[index - 1] {
+            indices.append(index)
+        }
+        return indices
+    }
+}

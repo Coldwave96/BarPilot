@@ -125,8 +125,6 @@ class SupportedTypesHolder {
 
         "volumeUp": { _ in makeIconButton("volume-up", action: Action(trigger: .singleTap, value: .hidKey(keycode: NX_KEYTYPE_SOUND_UP))) },
 
-        "mute": { _ in makeIconButton("volume-mute", action: Action(trigger: .singleTap, value: .hidKey(keycode: NX_KEYTYPE_MUTE))) },
-
         "previous": { _ in makeIconButton("previous", action: Action(trigger: .singleTap, value: .hidKey(keycode: NX_KEYTYPE_PREVIOUS))) },
 
         "play": { _ in makeIconButton("play-pause", action: Action(trigger: .singleTap, value: .hidKey(keycode: NX_KEYTYPE_PLAY))) },
@@ -179,10 +177,12 @@ enum ItemType: Decodable {
     case aiAction(title: String, prompt: String, icon: String?)
     case dock(autoResize: Bool, filter: String?)
     case volume
+    case mute
+    case lockScreen
+    case screenSaver
     case brightness(refreshInterval: Double)
     case keyboardBrightness(refreshInterval: Double)
-    case weather(interval: Double, units: String, api_key: String, icon_type: String)
-    case currency(interval: Double, from: String, to: String, full: Bool)
+    case weather(interval: Double, units: String?, city: String?)
     case inputsource
     case music(interval: Double, disableMarquee: Bool)
     case group(items: [BarItemDefinition], showsIcon: Bool)
@@ -205,11 +205,9 @@ enum ItemType: Decodable {
         case refreshInterval
         case from
         case to
-        case full
         case timeZone
         case units
-        case api_key
-        case icon_type
+        case city
         case formatTemplate
         case locale
         case items
@@ -245,11 +243,12 @@ enum ItemType: Decodable {
         case aiAction
         case dock
         case volume
+        case mute
+        case lockScreen
+        case screenSaver
         case brightness
         case keyboardBrightness
         case weather
-        case yandexWeather
-        case currency
         case inputsource
         case music
         case group
@@ -315,6 +314,15 @@ enum ItemType: Decodable {
         case .volume:
             self = .volume
 
+        case .mute:
+            self = .mute
+
+        case .lockScreen:
+            self = .lockScreen
+
+        case .screenSaver:
+            self = .screenSaver
+
         case .brightness:
             let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 0.5
             self = .brightness(refreshInterval: interval)
@@ -325,22 +333,9 @@ enum ItemType: Decodable {
 
         case .weather:
             let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 1800.0
-            let units = try container.decodeIfPresent(String.self, forKey: .units) ?? "metric"
-            let api_key = try container.decodeIfPresent(String.self, forKey: .api_key) ?? ""
-            let icon_type = try container.decodeIfPresent(String.self, forKey: .icon_type) ?? "text"
-            self = .weather(interval: interval, units: units, api_key: api_key, icon_type: icon_type)
-            
-        case .yandexWeather:
-            // Legacy preset alias: migrated to Open-Meteo (no API key required).
-            let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 1800.0
-            self = .weather(interval: interval, units: "metric", api_key: "", icon_type: "images")
-
-        case .currency:
-            let interval = try container.decodeIfPresent(Double.self, forKey: .refreshInterval) ?? 600.0
-            let from = try container.decodeIfPresent(String.self, forKey: .from) ?? "RUB"
-            let to = try container.decodeIfPresent(String.self, forKey: .to) ?? "USD"
-            let full = try container.decodeIfPresent(Bool.self, forKey: .full) ?? false
-            self = .currency(interval: interval, from: from, to: to, full: full)
+            let units = try container.decodeIfPresent(String.self, forKey: .units)
+            let city = try container.decodeIfPresent(String.self, forKey: .city)
+            self = .weather(interval: interval, units: units, city: city)
 
         case .inputsource:
             self = .inputsource
@@ -631,10 +626,8 @@ struct Source: Decodable, SourceProtocol {
     var image: NSImage? {
         // An icon wins over the other forms; an unknown name gives nil rather than falling through.
         if let icon = icon { return IconLibrary.image(named: icon) }
-        if let systemName = systemName,
-           let image = NSImage(systemSymbolName: systemName, accessibilityDescription: nil) {
-            image.isTemplate = true
-            return image.withSymbolConfiguration(.init(pointSize: 15, weight: .regular)) ?? image
+        if let systemName = systemName {
+            return IconLibrary.symbolImage(named: systemName)
         }
         return data?.image
     }

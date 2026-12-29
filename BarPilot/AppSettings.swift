@@ -1,10 +1,6 @@
 import Foundation
 
 struct AppSettings {
-    static let defaultAIBaseURL = "https://api.openai.com/v1"
-    static let defaultAIModel = "gpt-4o-mini"
-    static let defaultAISystemPrompt = "You are a concise, helpful macOS assistant. Return clean, directly usable output."
-
     @UserDefault(key: "com.coldwave96.BarPilot.settings.showControlStrip", defaultValue: false)
     static var showControlStripState: Bool
 
@@ -19,16 +15,6 @@ struct AppSettings {
 
     @UserDefault(key: "com.coldwave96.BarPilot.dock.persistent", defaultValue: [])
     static var dockPersistentAppIds: [String]
-
-    // Non-secret AI configuration. API key is NEVER stored in UserDefaults; it lives in macOS Keychain.
-    @UserDefault(key: "com.coldwave96.BarPilot.ai.baseURL", defaultValue: AppSettings.defaultAIBaseURL)
-    static var aiBaseURL: String
-
-    @UserDefault(key: "com.coldwave96.BarPilot.ai.model", defaultValue: AppSettings.defaultAIModel)
-    static var aiModel: String
-
-    @UserDefault(key: "com.coldwave96.BarPilot.ai.systemPrompt", defaultValue: AppSettings.defaultAISystemPrompt)
-    static var aiSystemPrompt: String
 
     /// App language: follow the system (default), English or Simplified Chinese. Stored under
     /// `L10n.languageDefaultsKey`; setting it also syncs `AppleLanguages` and refreshes the UI

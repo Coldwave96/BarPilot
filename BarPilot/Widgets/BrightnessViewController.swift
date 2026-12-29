@@ -3,8 +3,10 @@ import IOKit
 
 class BrightnessViewController: SliderTouchBarItem {
     init(identifier: NSTouchBarItem.Identifier, refreshInterval: Double, image: NSImage? = nil) {
-        super.init(identifier: identifier, image: image)
-        sliderItem.floatValue = getBrightness() * 100
+        super.init(identifier: identifier, image: image, usesDynamicKnob: image == nil)
+        let initial = getBrightness()
+        sliderItem.floatValue = initial * 100
+        updateDynamicKnob(symbolName: DynamicSliderIcon.brightnessSymbolName(level: initial))
         startPolling(every: refreshInterval) { [weak self] in
             self?.updateBrightnessSlider()
         }
@@ -15,11 +17,16 @@ class BrightnessViewController: SliderTouchBarItem {
     }
 
     override func userDidChangeLevel(_ normalized: Float) {
+        updateDynamicKnob(symbolName: DynamicSliderIcon.brightnessSymbolName(level: normalized))
         setBrightness(level: normalized)
     }
 
     private func updateBrightnessSlider() {
-        updateDisplayedLevel(getBrightness())
+        let level = getBrightness()
+        updateDisplayedLevel(level)
+        if !sliderItem.isHoldingUserChange {
+            updateDynamicKnob(symbolName: DynamicSliderIcon.brightnessSymbolName(level: level))
+        }
     }
 
     // Apple Silicon has no IODisplayConnect service, and CoreDisplay's user-brightness calls do not reliably
@@ -29,9 +36,14 @@ class BrightnessViewController: SliderTouchBarItem {
     private typealias DSSetBrightness = @convention(c) (CGDirectDisplayID, Float) -> Int32
 
     private static let displayServices: (get: DSGetBrightness, set: DSSetBrightness)? = {
-        guard let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY),
-              let g = dlsym(handle, "DisplayServicesGetBrightness"),
-              let s = dlsym(handle, "DisplayServicesSetBrightness") else { return nil }
+        guard let handle = dlopen("/System/Library/PrivateFrameworks/DisplayServices.framework/DisplayServices", RTLD_LAZY) else {
+            return nil
+        }
+        guard let g = dlsym(handle, "DisplayServicesGetBrightness"),
+              let s = dlsym(handle, "DisplayServicesSetBrightness") else {
+            dlclose(handle)
+            return nil
+        }
         return (unsafeBitCast(g, to: DSGetBrightness.self), unsafeBitCast(s, to: DSSetBrightness.self))
     }()
 

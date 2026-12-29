@@ -2,12 +2,13 @@
 set -euo pipefail
 
 SOCK_PATH="${BARPILOT_SOCK:-$HOME/Library/Application Support/BarPilot/barpilot.sock}"
+PYTHON_BIN="$(command -v python3 2>/dev/null || echo /usr/bin/python3)"
 
 usage() {
     cat <<'EOF'
 Usage:
-  bp-notify.sh '{"state":"working","label":"正在处理任务","app":"com.microsoft.VSCode","ttl":300}'
-  bp-notify.sh <state> [label] [app] [ttl]
+  bp-notify.sh '{"state":"working","label":"正在处理任务","app":"com.microsoft.VSCode","ttl":300,"source":"build"}'
+  bp-notify.sh <state> [label] [app] [ttl] [source]
 
 States:
   idle | working | waiting | done | error
@@ -17,9 +18,13 @@ Environment:
 EOF
 }
 
-if [[ $# -lt 1 || "$1" == "-h" || "$1" == "--help" ]]; then
+if [[ $# -lt 1 ]]; then
     usage
-    exit $([[ $# -lt 1 ]] && echo 1 || echo 0)
+    exit 1
+fi
+if [[ "$1" == "-h" || "$1" == "--help" ]]; then
+    usage
+    exit 0
 fi
 
 if [[ ! -S "$SOCK_PATH" ]]; then
@@ -28,7 +33,7 @@ if [[ ! -S "$SOCK_PATH" ]]; then
     exit 1
 fi
 
-/usr/bin/python3 - "$SOCK_PATH" "$@" <<'PY'
+"$PYTHON_BIN" - "$SOCK_PATH" "$@" <<'PY'
 import json
 import math
 import socket
@@ -48,6 +53,10 @@ if args[0].lstrip().startswith("{"):
             ttl = parsed["ttl"]
             if not isinstance(ttl, (int, float)) or isinstance(ttl, bool) or not math.isfinite(ttl) or ttl < 0:
                 raise ValueError("'ttl' must be a non-negative finite number")
+        for str_field in ("label", "app", "source"):
+            if str_field in parsed and parsed[str_field] is not None:
+                if not isinstance(parsed[str_field], str):
+                    raise ValueError(f"'{str_field}' must be a string")
         payload = json.dumps(parsed, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
     except Exception as exc:
         print(f"Error: invalid JSON payload: {exc}", file=sys.stderr)
@@ -71,6 +80,8 @@ else:
         except ValueError:
             print(f"Error: invalid ttl '{args[3]}' (expected non-negative finite number of seconds).", file=sys.stderr)
             sys.exit(1)
+    if len(args) >= 5 and args[4] != "":
+        obj["source"] = args[4]
     payload = json.dumps(obj, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
 
 try:

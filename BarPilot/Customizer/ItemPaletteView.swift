@@ -33,7 +33,7 @@ struct ItemPaletteView: View {
     var body: some View {
         VStack(spacing: 0) {
             TextField("Search item types", text: $query)
-                .textFieldStyle(.roundedBorder)
+                .terminalInput()
                 .padding(10)
                 .onSubmit(addSelected)
                 // A selection hidden by the new filter must not be what Return/Add inserts.
@@ -41,46 +41,68 @@ struct ItemPaletteView: View {
                     if let selected = selectedType, !isVisible(selected) { selectedType = nil }
                 }
 
-            List(selection: $selectedType) {
-                ForEach(sections, id: \.category) { section in
-                    Section(header: Text(section.category.title)) {
-                        ForEach(section.types) { info in
-                            row(info)
-                                .tag(info.type)
-                                // Double-click adds right away; a single click only selects.
-                                .onTapGesture(count: 2) { onAdd(info.type) }
-                        }
-                    }
-                }
-            }
-            .listStyle(.inset)
-            .overlay(Group {
-                if sections.isEmpty {
-                    Text("No matching item types").foregroundColor(.secondary)
-                }
-            })
+            paletteList
 
-            Divider()
+            Rectangle()
+                .fill(TerminalTheme.border)
+                .frame(height: 1)
             HStack {
                 Spacer()
                 Button("Add") { addSelected() }
+                    .buttonStyle(TerminalButtonStyle(variant: .primary))
                     .keyboardShortcut(.defaultAction)
                     .disabled(typeToAdd == nil)
             }
             .padding(10)
         }
         .frame(width: 380, height: 460)
+        .background(TerminalTheme.canvas)
+        .preferredColorScheme(.dark)
+        .tint(TerminalTheme.green)
+        .font(TerminalTheme.font(size: 12))
+    }
+
+    @ViewBuilder
+    private var paletteList: some View {
+        let list = List(selection: $selectedType) {
+            ForEach(sections, id: \.category) { section in
+                Section(header: Text(section.category.title)) {
+                    ForEach(section.types) { info in
+                        row(info)
+                            .tag(info.type)
+                            // Double-click adds right away; a single click only selects.
+                            .onTapGesture(count: 2) { onAdd(info.type) }
+                    }
+                }
+            }
+        }
+        .listStyle(.inset)
+        .overlay(Group {
+            if sections.isEmpty {
+                Text("No matching item types").foregroundColor(TerminalTheme.textSecondary)
+            }
+        })
+        if #available(macOS 13.0, *) {
+            list.scrollContentBackground(.hidden)
+                .background(TerminalTheme.canvas)
+        } else {
+            list.background(TerminalTheme.canvas)
+        }
     }
 
     private func row(_ info: ItemTypeInfo) -> some View {
         HStack(spacing: 10) {
             Image(systemName: info.symbolName)
                 .frame(width: 24)
-                .foregroundColor(.accentColor)
+                .foregroundColor(TerminalTheme.green)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 1) {
                 Text(info.localizedName)
-                Text(info.localizedSummary).font(.caption).foregroundColor(.secondary).lineLimit(2)
+                    .foregroundColor(TerminalTheme.textPrimary)
+                Text(info.localizedSummary)
+                    .font(TerminalTheme.font(size: 10.5))
+                    .foregroundColor(TerminalTheme.textSecondary)
+                    .lineLimit(2)
             }
         }
         .padding(.vertical, 2)

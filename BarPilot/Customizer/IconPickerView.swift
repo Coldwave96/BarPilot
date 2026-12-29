@@ -46,7 +46,7 @@ struct IconPickerView: View {
     var body: some View {
         VStack(spacing: 8) {
             TextField("Search icons", text: $query)
-                .textFieldStyle(.roundedBorder)
+                .terminalInput()
                 .focused($searchFocused)
                 .accessibilityLabel("Search icons")
             let shown = matches
@@ -88,6 +88,10 @@ struct IconPickerView: View {
         }
         .padding(12)
         .frame(width: 320, height: 380)
+        .background(TerminalTheme.canvas)
+        .preferredColorScheme(.dark)
+        .tint(TerminalTheme.green)
+        .font(TerminalTheme.font(size: 11.5))
         .onAppear { searchFocused = true }
     }
 }
@@ -119,11 +123,11 @@ private struct IconPickerCell: View {
                 .renderingMode(.template)
                 .resizable().scaledToFit()
                 .frame(width: 22, height: 22)
-                .foregroundColor(isSelected ? .white : .primary)
+                .foregroundColor(isSelected ? TerminalTheme.canvas : TerminalTheme.textPrimary)
                 .frame(width: 40, height: 40)
                 .background(
                     RoundedRectangle(cornerRadius: 6, style: .continuous)
-                        .fill(isSelected ? Color.accentColor : Color.primary.opacity(isHovered ? 0.12 : 0.05))
+                        .fill(isSelected ? TerminalTheme.green : TerminalTheme.textPrimary.opacity(isHovered ? 0.12 : 0.05))
                 )
                 .contentShape(Rectangle())
         }

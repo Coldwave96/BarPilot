@@ -35,14 +35,18 @@ extension ItemType {
             return "com.coldwave96.BarPilot.dock"
         case .volume:
             return "com.coldwave96.BarPilot.volume"
+        case .mute:
+            return "com.coldwave96.BarPilot.mute."
+        case .lockScreen:
+            return "com.coldwave96.BarPilot.lockScreen."
+        case .screenSaver:
+            return "com.coldwave96.BarPilot.screenSaver."
         case .brightness(refreshInterval: _):
             return "com.coldwave96.BarPilot.brightness"
         case .keyboardBrightness(refreshInterval: _):
             return "com.coldwave96.BarPilot.keyboardBrightness"
-        case .weather(interval: _, units: _, api_key: _, icon_type: _):
-            return "com.coldwave96.BarPilot.weather"
-        case .currency(interval: _, from: _, to: _, full: _):
-            return "com.coldwave96.BarPilot.currency"
+        case .weather(interval: _, units: _, city: _):
+            return "com.coldwave96.BarPilot.weather."
         case .inputsource:
             return "com.coldwave96.BarPilot.inputsource."
         case .music(interval: _):
@@ -103,7 +107,8 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     var basicView: BasicView?
     var swipeItems: [SwipeItem] = []
     private var isTouchBarPresented = false
-    private var matchAppRegexCache: [String: NSRegularExpression] = [:]
+    private var hasAppMatchedItems = false
+    private var matchAppRegexCache: [String: NSRegularExpression?] = [:]
 
     var blacklistAppIdentifiers: [String] = []
     var frontmostApplicationIdentifier: String? {
@@ -146,6 +151,7 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         items.removeAll()
         swipeItems.removeAll()
         matchAppRegexCache.removeAll()
+        hasAppMatchedItems = false
         jsonItems = newJsonItems
         itemDefinitions = [:]
         sourceIdentifiers.removeAll()
@@ -185,9 +191,18 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             return false
         }
         
-        let centerItems = centerIdentifiers.compactMap({ (identifier) -> NSTouchBarItem? in
-            items[identifier]
-        })
+        let visibleCenterIds = centerIdentifiers.filter { items[$0] != nil }
+        let appSpecificFlags = visibleCenterIds.map { itemDefinitions[$0]?.additionalParameters[.matchAppId] != nil }
+        let separatorIndices = Set(CenterSeparatorPlanner.separatorInsertionIndices(isAppSpecific: appSpecificFlags))
+        var centerItems: [NSTouchBarItem] = []
+        for (index, identifier) in visibleCenterIds.enumerated() {
+            if separatorIndices.contains(index) {
+                centerItems.append(CenterSeparatorTouchBarItem(identifier: .init("com.coldwave96.BarPilot.separator.\(index)")))
+            }
+            if let item = items[identifier] {
+                centerItems.append(item)
+            }
+        }
 
         let centerScrollArea = NSTouchBarItem.Identifier("com.coldwave96.BarPilot.scrollArea.".appending(UUID().uuidString))
         let scrollArea = ScrollViewItem(identifier: centerScrollArea, items: centerItems)
@@ -219,15 +234,18 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             if isTouchBarPresented {
                 dismissTouchBar()
             }
-        } else {
-            let layoutChanged = prepareTouchBar()
-            if touchBarContainsAnyItems() {
-                if layoutChanged || !isTouchBarPresented {
-                    presentTouchBar()
-                }
-            } else if isTouchBarPresented {
-                dismissTouchBar()
+            return
+        }
+        if !hasAppMatchedItems, isTouchBarPresented, basicView != nil {
+            return
+        }
+        let layoutChanged = prepareTouchBar()
+        if touchBarContainsAnyItems() {
+            if layoutChanged || !isTouchBarPresented {
+                presentTouchBar()
             }
+        } else if isTouchBarPresented {
+            dismissTouchBar()
         }
     }
     
@@ -296,6 +314,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             let identifier = NSTouchBarItem.Identifier(item.type.identifierBase + UUID().uuidString)
             sourceIdentifiers.append(identifier)
             itemDefinitions[identifier] = item
+            if item.additionalParameters[.matchAppId] != nil {
+                hasAppMatchedItems = true
+            }
             switch item.align {
             case .left: leftIdentifiers.append(identifier)
             case .right: rightIdentifiers.append(identifier)
@@ -305,9 +326,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
     }
 
     private func cachedMatchRegex(for pattern: String) -> NSRegularExpression? {
-        if let cached = matchAppRegexCache[pattern] { return cached }
-        guard let regex = try? NSRegularExpression(pattern: pattern) else { return nil }
-        matchAppRegexCache[pattern] = regex
+        if let entry = matchAppRegexCache[pattern] { return entry }
+        let regex = try? NSRegularExpression(pattern: pattern)
+        matchAppRegexCache.updateValue(regex, forKey: pattern)
         return regex
     }
 
@@ -321,8 +342,10 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
             guard let definition = itemDefinitions[identifier] else { continue }
             var show = true
 
-            if let frontApp = frontmostApplicationIdentifier,
-               case let .matchAppId(regexString)? = definition.additionalParameters[.matchAppId] {
+            if case let .matchAppId(regexString)? = definition.additionalParameters[.matchAppId] {
+                guard let frontApp = frontmostApplicationIdentifier else {
+                    continue
+                }
                 let range = NSRange(frontApp.startIndex..., in: frontApp)
                 if cachedMatchRegex(for: regexString)?.firstMatch(in: frontApp, range: range) == nil {
                     show = false
@@ -453,7 +476,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         case let .cpu(refreshInterval: refreshInterval):
             barItem = CPUBarItem(identifier: identifier, refreshInterval: refreshInterval)
         case .pilotPet:
-            barItem = PilotPetTouchBarItem(identifier: identifier)
+            barItem = PilotPetTouchBarItem(identifier: identifier, onPetHaptic: {
+                HapticFeedback.instance.tap(type: .click)
+            })
         case let .aiAction(title: title, prompt: prompt, icon: icon):
             barItem = AIActionTouchBarItem(identifier: identifier, title: title, prompt: prompt, iconName: icon)
         case let .dock(autoResize: autoResize, filter: regexString):
@@ -467,15 +492,19 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
                 barItem = AppScrubberTouchBarItem(identifier: identifier, autoResize: autoResize)
             }
         case .volume:
-            barItem = VolumeViewController(identifier: identifier, image: resolvedSliderImage(for: item, defaultIcon: "volume-up"))
+            barItem = VolumeViewController(identifier: identifier, image: explicitCustomImage(for: item))
+        case .mute:
+            barItem = MuteBarItem(identifier: identifier)
+        case .lockScreen:
+            barItem = LockScreenBarItem(identifier: identifier)
+        case .screenSaver:
+            barItem = ScreenSaverBarItem(identifier: identifier)
         case let .brightness(refreshInterval: interval):
-            barItem = BrightnessViewController(identifier: identifier, refreshInterval: interval, image: resolvedSliderImage(for: item, defaultIcon: "brightness-up"))
+            barItem = BrightnessViewController(identifier: identifier, refreshInterval: interval, image: explicitCustomImage(for: item))
         case let .keyboardBrightness(refreshInterval: interval):
             barItem = KeyboardBrightnessViewController(identifier: identifier, refreshInterval: interval, image: resolvedSliderImage(for: item, defaultIcon: "keyboard-light-up"))
-        case let .weather(interval: interval, units: units, api_key: api_key, icon_type: icon_type):
-            barItem = WeatherBarItem(identifier: identifier, interval: interval, units: units, api_key: api_key, icon_type: icon_type)
-        case let .currency(interval: interval, from: from, to: to, full: full):
-            barItem = CurrencyBarItem(identifier: identifier, interval: interval, from: from, to: to, full: full)
+        case let .weather(interval: interval, units: units, city: city):
+            barItem = WeatherBarItem(identifier: identifier, interval: interval, units: units, city: city)
         case .inputsource:
             barItem = InputSourceBarItem(identifier: identifier)
         case let .music(interval: interval, disableMarquee: disableMarquee):
@@ -545,11 +574,15 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         return barItem
     }
 
-    private func resolvedSliderImage(for item: BarItemDefinition, defaultIcon: String) -> NSImage? {
+    private func explicitCustomImage(for item: BarItemDefinition) -> NSImage? {
         if case let .image(source)? = item.additionalParameters[.image] {
             return source.image
         }
-        return IconLibrary.image(named: defaultIcon)
+        return nil
+    }
+
+    private func resolvedSliderImage(for item: BarItemDefinition, defaultIcon: String) -> NSImage? {
+        explicitCustomImage(for: item) ?? IconLibrary.image(named: defaultIcon)
     }
 
     func closure(for value: Action.Value) -> (() -> Void)? {
@@ -624,6 +657,33 @@ extension NSCustomTouchBarItem: CanSetWidth {
 extension NSPopoverTouchBarItem: CanSetWidth {
     func setWidth(value: CGFloat) {
         view?.widthAnchor.constraint(equalToConstant: value).isActive = true
+    }
+}
+
+private final class CenterSeparatorTouchBarItem: NSCustomTouchBarItem {
+    override init(identifier: NSTouchBarItem.Identifier) {
+        super.init(identifier: identifier)
+        let container = NSView(frame: NSRect(x: 0, y: 0, width: 9, height: TouchBarMetrics.height))
+        container.translatesAutoresizingMaskIntoConstraints = false
+        let line = NSView()
+        line.translatesAutoresizingMaskIntoConstraints = false
+        line.wantsLayer = true
+        line.layer?.backgroundColor = NSColor(white: 1, alpha: 0.30).cgColor
+        line.layer?.cornerRadius = 0.5
+        container.addSubview(line)
+        NSLayoutConstraint.activate([
+            container.widthAnchor.constraint(equalToConstant: 9),
+            container.heightAnchor.constraint(equalToConstant: TouchBarMetrics.height),
+            line.centerXAnchor.constraint(equalTo: container.centerXAnchor),
+            line.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+            line.widthAnchor.constraint(equalToConstant: 1),
+            line.heightAnchor.constraint(equalToConstant: 16),
+        ])
+        view = container
+    }
+
+    required init?(coder _: NSCoder) {
+        fatalError("init(coder:) has not been implemented")
     }
 }
 

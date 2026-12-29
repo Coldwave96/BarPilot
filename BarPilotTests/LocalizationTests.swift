@@ -227,7 +227,7 @@ final class LocalizationTests: XCTestCase {
         XCTAssertEqual(L10n.locale.identifier, "zh-Hans")
         XCTAssertEqual(L10n.tr("Save"), zhSave)
         XCTAssertEqual(NSLocalizedString("Save", bundle: L10n.bundle, comment: ""), zhSave)
-        XCTAssertEqual(L10n.option("metric"), tables["zh-Hans"]?["option.metric"])
+        XCTAssertEqual(L10n.option("dynamic"), tables["zh-Hans"]?["option.dynamic"])
         XCTAssertEqual(PresetAlign.left.title, tables["zh-Hans"]?["Left"])
         XCTAssertEqual(ItemCatalog.localizedTriggerTitle("doubleTap"), tables["zh-Hans"]?["Double Tap"])
 

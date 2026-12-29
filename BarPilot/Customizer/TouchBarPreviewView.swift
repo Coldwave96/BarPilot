@@ -99,7 +99,9 @@ struct TouchBarPreviewView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 8)
 
-            Divider()
+            Rectangle()
+                .fill(TerminalTheme.border)
+                .frame(height: 1)
 
             ZStack {
                 LinearGradient(
@@ -125,7 +127,9 @@ struct TouchBarPreviewView: View {
             .frame(height: stageHeight)
             .clipped()
 
-            Divider()
+            Rectangle()
+                .fill(TerminalTheme.border)
+                .frame(height: 1)
 
             PreviewFooterBar(
                 document: document,
@@ -136,11 +140,11 @@ struct TouchBarPreviewView: View {
             .padding(.horizontal, 14)
             .padding(.vertical, 7)
         }
-        .background(Color(NSColor.controlBackgroundColor))
-        .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+        .background(TerminalTheme.surface)
+        .clipShape(RoundedRectangle(cornerRadius: 8, style: .continuous))
         .overlay(
-            RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .stroke(Color(NSColor.separatorColor).opacity(0.8), lineWidth: 1)
+            RoundedRectangle(cornerRadius: 8, style: .continuous)
+                .stroke(TerminalTheme.border, lineWidth: 1)
         )
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Touch Bar preview")
@@ -195,8 +199,8 @@ private struct PreviewHeaderBar: View {
                         }
                     }
                     .buttonStyle(.borderless)
-                    .font(.system(size: 12.5, weight: .medium))
-                    .foregroundColor(.accentColor)
+                    .font(.system(size: 12.5, weight: .medium, design: .monospaced))
+                    .foregroundColor(TerminalTheme.green)
                     .help(L10n.preview("Return to the main Touch Bar"))
 
                     ForEach(Array(state.groupPath.enumerated()), id: \.element) { index, groupID in
@@ -275,9 +279,9 @@ private struct PreviewHeaderBar: View {
     private func spaceUsageMeter(_ usage: PreviewSpaceUsage) -> some View {
         let barColor: Color = {
             switch usage.level {
-            case .normal: return .accentColor
-            case .tight: return .orange
-            case .overflow: return .red
+            case .normal: return TerminalTheme.green
+            case .tight: return TerminalTheme.amber
+            case .overflow: return TerminalTheme.red
             }
         }()
         let text: String = usage.isExpandedControlStrip
@@ -314,11 +318,11 @@ private struct PreviewHeaderBar: View {
         }
         .padding(.horizontal, 9)
         .padding(.vertical, 4)
-        .background(Color(NSColor.windowBackgroundColor).opacity(0.7))
+        .background(TerminalTheme.inputSurface)
         .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
         .overlay(
             RoundedRectangle(cornerRadius: 6, style: .continuous)
-                .stroke(Color(NSColor.separatorColor).opacity(0.6), lineWidth: 0.75)
+                .stroke(TerminalTheme.border, lineWidth: 0.75)
         )
         .help(helpText)
     }
@@ -330,15 +334,15 @@ private struct PreviewHeaderBar: View {
             } label: {
                 Image(systemName: "rectangle.split.3x1")
                     .font(.system(size: 12.5, weight: .medium))
-                    .foregroundColor(showZones ? .accentColor : .secondary)
+                    .foregroundColor(showZones ? TerminalTheme.green : TerminalTheme.textSecondary)
                     .frame(width: 28, height: 24)
-                    .background(showZones ? Color.accentColor.opacity(0.14) : Color.clear)
+                    .background(showZones ? TerminalTheme.green.opacity(0.14) : Color.clear)
                     .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.plain)
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(showZones ? Color.accentColor.opacity(0.45) : Color(NSColor.separatorColor).opacity(0.75), lineWidth: 0.75)
+                    .stroke(showZones ? TerminalTheme.green.opacity(0.5) : TerminalTheme.border, lineWidth: 0.75)
             )
             .help(L10n.preview("Show Left / Center / Right zone guides"))
             .accessibilityLabel(L10n.preview("Toggle zone guides"))
@@ -355,16 +359,16 @@ private struct PreviewHeaderBar: View {
                             .font(.system(size: 11, weight: .semibold).monospacedDigit())
                     }
                 }
-                .foregroundColor(showHiddenItems ? .accentColor : .secondary)
+                .foregroundColor(showHiddenItems ? TerminalTheme.green : TerminalTheme.textSecondary)
                 .padding(.horizontal, hiddenCount > 0 ? 7 : 6)
                 .frame(height: 24)
-                .background(showHiddenItems ? Color.accentColor.opacity(0.14) : Color.clear)
+                .background(showHiddenItems ? TerminalTheme.green.opacity(0.14) : Color.clear)
                 .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
             }
             .buttonStyle(.plain)
             .overlay(
                 RoundedRectangle(cornerRadius: 6, style: .continuous)
-                    .stroke(showHiddenItems ? Color.accentColor.opacity(0.45) : Color(NSColor.separatorColor).opacity(0.75), lineWidth: 0.75)
+                    .stroke(showHiddenItems ? TerminalTheme.green.opacity(0.5) : TerminalTheme.border, lineWidth: 0.75)
             )
             .help(hiddenCount > 0
                   ? String(format: L10n.preview("Show %ld hidden or app-specific items as ghosts"), hiddenCount)
@@ -431,7 +435,7 @@ private struct PreviewFooterBar: View {
                 } else {
                     Text(verbatim: String(format: L10n.preview("Drop in %@ · Esc to cancel"), drag.targetAlign.title))
                         .font(.system(size: 12, weight: .medium))
-                        .foregroundColor(.accentColor)
+                        .foregroundColor(TerminalTheme.green)
                         .lineLimit(1)
                 }
             } else if footerModel.optionKeyHeld {
@@ -476,10 +480,10 @@ private struct PreviewFooterBar: View {
         HStack(spacing: 7) {
             Text(L10n.preview("Dragging"))
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(.accentColor)
+                .foregroundColor(TerminalTheme.green)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background(Color.accentColor.opacity(0.16))
+                .background(TerminalTheme.green.opacity(0.16))
                 .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
 
             Text(verbatim: drag.title)
@@ -507,10 +511,10 @@ private struct PreviewFooterBar: View {
                  ? L10n.preview("Hover")
                  : L10n.preview("Selected"))
                 .font(.system(size: 11, weight: .semibold))
-                .foregroundColor(isHovered ? .secondary : .accentColor)
+                .foregroundColor(isHovered ? TerminalTheme.textSecondary : TerminalTheme.green)
                 .padding(.horizontal, 6)
                 .padding(.vertical, 2)
-                .background((isHovered ? Color.secondary : Color.accentColor).opacity(0.14))
+                .background((isHovered ? TerminalTheme.textSecondary : TerminalTheme.green).opacity(0.14))
                 .clipShape(RoundedRectangle(cornerRadius: 4.5, style: .continuous))
 
             Text(verbatim: summary.title)
@@ -553,7 +557,7 @@ private struct PreviewFooterBar: View {
         case .conditionalHidden:
             return (L10n.preview("App-specific"), .purple)
         case .live:
-            return summary.isGroup ? (L10n.preview("Group"), .accentColor) : nil
+            return summary.isGroup ? (L10n.preview("Group"), TerminalTheme.green) : nil
         }
     }
 }

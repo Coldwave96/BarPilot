@@ -128,6 +128,8 @@ enum ItemCatalog {
         button("mute", "Mute", "speaker.slash", "Mutes or unmutes the sound output."),
         button("sleep", "Sleep", "moon.zzz", "Puts the Mac to sleep."),
         button("displaySleep", "Display Sleep", "display", "Turns the display off."),
+        button("lockScreen", "Lock Screen", "lock.fill", "Locks the Mac screen immediately."),
+        button("screenSaver", "Screen Saver", "sparkles.tv", "Starts the macOS screen saver."),
         button("dnd", "Do Not Disturb", "moon", "Toggles Do Not Disturb."),
         button("nightShift", "Night Shift", "sun.haze", "Toggles Night Shift."),
         button("darkMode", "Dark Mode", "circle.lefthalf.filled", "Toggles the system appearance."),
@@ -189,26 +191,14 @@ enum ItemCatalog {
         ItemTypeInfo(type: "battery", displayName: "Battery", category: .widgets, symbolName: "battery.100", summary: "Shows the battery level.", fields: [], supportsActions: true, defaultJSON: obj("battery")),
         ItemTypeInfo(type: "cpu", displayName: "CPU Load", category: .widgets, symbolName: "cpu", summary: "Shows the current CPU load.", fields: [refresh(5)], supportsActions: true, defaultJSON: obj("cpu")),
         ItemTypeInfo(
-            type: "currency", displayName: "Currency Rate", category: .widgets, symbolName: "dollarsign.circle",
-            summary: "Shows an exchange rate (Coinbase).",
-            fields: [
-                refresh(600),
-                text("from", "From", "BTC", "Currency code to convert from.", "RUB"),
-                text("to", "To", "USD", "Currency code to convert to.", "USD"),
-                bool("full", "Full format", "Shows the currency symbols in addition to the rate.", false),
-            ],
-            supportsActions: true, defaultJSON: obj("currency", ("from", .string("BTC")), ("to", .string("USD")))
-        ),
-        ItemTypeInfo(
-            type: "weather", displayName: "Weather", category: .widgets, symbolName: "cloud.sun",
-            summary: "Shows the local weather (Open-Meteo by default; optional OpenWeatherMap API key).",
+            type: "weather", displayName: "Weather", category: .widgets, symbolName: "cloud.sun.fill",
+            summary: "Shows local weather via Open-Meteo (city setting or automatic IP location; no API key required).",
             fields: [
                 refresh(1800),
                 choice("units", "Units", ["metric", "imperial"], "Temperature units.", "metric"),
-                choice("icon_type", "Icons", ["text", "images"], "Fallback if an outline icon is missing: text glyph or emoji.", "text"),
-                text("api_key", "API key", nil, "Optional OpenWeatherMap API key. Leave empty to use Open-Meteo (free, no key needed).", nil),
+                text("city", "City", "Tokyo", "Optional city name override. Leave empty to use Preferences or auto IP location.", nil),
             ],
-            supportsActions: true, defaultJSON: obj("weather")
+            supportsActions: false, defaultJSON: obj("weather")
         ),
         ItemTypeInfo(
             type: "dock", displayName: "Dock", category: .widgets, symbolName: "dock.rectangle",
@@ -230,7 +220,7 @@ enum ItemCatalog {
         ),
         ItemTypeInfo(
             type: "pilotPet", displayName: "Pilot Pet", category: .widgets, symbolName: "pawprint",
-            summary: "Pixel pilot cat status companion with built-in Pomodoro timer.",
+            summary: "Interactive pixel pet companion with roaming idle animations and status bus reactions.",
             fields: [], supportsActions: false, defaultJSON: obj("pilotPet")
         ),
         ItemTypeInfo(
@@ -277,9 +267,9 @@ enum ItemCatalog {
         ),
         ItemTypeInfo(
             type: "aiAction", displayName: "AI Action", category: .custom, symbolName: "sparkles",
-            summary: "Runs an AI prompt on the selected clipboard text and streams the result.",
+            summary: "Runs an AI prompt on selected text (with clipboard fallback) and streams the result.",
             fields: [
-                FieldSpec(key: "prompt", label: "Prompt", kind: .multilineText, help: "Instruction sent before the clipboard text.", defaultValue: .string(""), isRequired: true),
+                FieldSpec(key: "prompt", label: "Prompt", kind: .multilineText, help: "Instruction sent before the selected or clipboard text.", defaultValue: .string(""), isRequired: true),
                 text("icon", "Icon", "sparkles", "SF Symbol name shown on the button.", "sparkles"),
             ],
             supportsActions: false,

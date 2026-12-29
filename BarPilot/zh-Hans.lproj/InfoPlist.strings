@@ -11,5 +11,3 @@
 "NSCalendarsFullAccessUsageDescription" = "BarPilot 需要访问日历以在“即将到来”小组件中显示日程。";
 "NSCalendarsUsageDescription" = "BarPilot 需要访问日历以在“即将到来”小组件中显示日程。";
 "NSHumanReadableCopyright" = "Copyright © 2026 Coldwave96.";
-"NSLocationUsageDescription" = "BarPilot 需要使用你的位置来获取本地天气。";
-"NSLocationWhenInUseUsageDescription" = "BarPilot 需要使用你的位置来获取本地天气。";

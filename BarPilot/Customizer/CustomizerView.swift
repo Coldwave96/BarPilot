@@ -103,8 +103,10 @@ struct CustomizerView: View {
                 TouchBarPreviewView(document: document, state: state, runtime: runtime, onSave: save)
                     .padding(.horizontal, 14)
                     .padding(.vertical, 10)
-                    .background(Color(NSColor.windowBackgroundColor))
-                Divider()
+                    .background(TerminalTheme.canvas)
+                Rectangle()
+                    .fill(TerminalTheme.border)
+                    .frame(height: 1)
             }
 
             if let loadError = document.loadError {
@@ -119,6 +121,10 @@ struct CustomizerView: View {
                 }
             }
         }
+        .background(TerminalTheme.canvas)
+        .preferredColorScheme(.dark)
+        .tint(TerminalTheme.green)
+        .font(TerminalTheme.font(size: 12))
         .frame(minWidth: 900, minHeight: 560)
         .toolbar { toolbarContent }
         .onValueChange(of: document.items) { _ in state.reconcile(in: document) }
@@ -260,7 +266,7 @@ struct CustomizerView: View {
 
     private var sidebar: some View {
         ScrollViewReader { proxy in
-            List(selection: $selection) {
+            let list = List(selection: $selection) {
                 ForEach(PresetAlign.allCases) { align in
                     Section(header: Text(align.title)) {
                         ForEach(document.items(in: align)) { item in
@@ -278,6 +284,12 @@ struct CustomizerView: View {
             .onDeleteCommand(perform: removeSelected)
             .onValueChange(of: selection) { id in
                 if let id { DispatchQueue.main.async { proxy.scrollTo(id) } }
+            }
+            if #available(macOS 13.0, *) {
+                list.scrollContentBackground(.hidden)
+                    .background(TerminalTheme.inputSurface)
+            } else {
+                list.background(TerminalTheme.inputSurface)
             }
         }
     }
@@ -331,7 +343,7 @@ private struct ItemRow: View {
         HStack(spacing: 8) {
             Image(systemName: item.symbolName)
                 .frame(width: 20)
-                .foregroundColor(.accentColor)
+                .foregroundColor(TerminalTheme.green)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 Text(verbatim: item.listTitle).lineLimit(1)

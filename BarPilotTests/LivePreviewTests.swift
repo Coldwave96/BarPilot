@@ -393,4 +393,12 @@ final class LivePreviewTests: XCTestCase {
             PreviewZoneSlideResult(offsets: [:], gapRectInApplication: highlight, expandLeading: 0, expandTrailing: 0)
         )
     }
+
+    func testCenterSeparatorPlannerInsertsOnlyAtGroupBoundaries() {
+        XCTAssertEqual(CenterSeparatorPlanner.separatorInsertionIndices(isAppSpecific: []), [])
+        XCTAssertEqual(CenterSeparatorPlanner.separatorInsertionIndices(isAppSpecific: [false, false, false]), [])
+        XCTAssertEqual(CenterSeparatorPlanner.separatorInsertionIndices(isAppSpecific: [true, true]), [])
+        XCTAssertEqual(CenterSeparatorPlanner.separatorInsertionIndices(isAppSpecific: [false, false, true, true]), [2])
+        XCTAssertEqual(CenterSeparatorPlanner.separatorInsertionIndices(isAppSpecific: [false, true, false]), [1, 2])
+    }
 }

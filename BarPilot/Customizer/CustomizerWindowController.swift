@@ -41,6 +41,9 @@ final class CustomizerWindowController: NSWindowController, NSWindowDelegate {
         }
 
         window.title = NSLocalizedString("Customize Touch Bar", bundle: L10n.bundle, comment: "Customizer window title")
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = TerminalTheme.nsCanvas
+        window.titlebarAppearsTransparent = true
         window.contentViewController = makeContentController()
         window.contentMinSize = NSSize(width: 900, height: 560)
         window.center()
@@ -209,6 +212,9 @@ final class CustomizerWindowController: NSWindowController, NSWindowDelegate {
         guard let window else { return }
         let frame = window.frame
         window.title = NSLocalizedString("Customize Touch Bar", bundle: L10n.bundle, comment: "Customizer window title")
+        window.appearance = NSAppearance(named: .darkAqua)
+        window.backgroundColor = TerminalTheme.nsCanvas
+        window.titlebarAppearsTransparent = true
         window.contentViewController = makeContentController()
         window.setFrame(frame, display: true)
         if preset.loadError != nil && !state.hasDraft(in: preset) { preset.load() }

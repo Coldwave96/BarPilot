@@ -2,24 +2,16 @@
 //  AIActionTouchBarItem.swift
 //  BarPilot
 //
-//  Touch Bar button that runs a BYOK AI prompt on clipboard text and streams results
-//  to AIFloatingPanel.
+//  Touch Bar button that runs a BYOK AI prompt on selected text (with clipboard fallback)
+//  using the active AIProfile and streams results to AIFloatingPanel.
 //
 
 import AppKit
 
-extension AIConfig {
-    static var current: AIConfig {
-        AIConfig(
-            baseURL: AppSettings.aiBaseURL,
-            model: AppSettings.aiModel,
-            systemPrompt: AppSettings.aiSystemPrompt
-        )
-    }
-}
-
 extension AIActionRunner {
-    static let appShared = AIActionRunner(loadConfig: { AIConfig.current })
+    static let appShared = AIActionRunner(
+        loadConfig: { AIProfileStore.shared.activeProfile.aiConfig }
+    )
 }
 
 final class AIActionTouchBarItem: CustomButtonTouchBarItem {
@@ -32,10 +24,7 @@ final class AIActionTouchBarItem: CustomButtonTouchBarItem {
         super.init(identifier: identifier, title: title)
 
         let symbolName = iconName.flatMap { $0.isEmpty ? nil : $0 } ?? "sparkles"
-        if let symbol = NSImage(systemSymbolName: symbolName, accessibilityDescription: title) {
-            symbol.isTemplate = true
-            image = symbol.withSymbolConfiguration(.init(pointSize: 15, weight: .regular)) ?? symbol
-        }
+        image = IconLibrary.symbolImage(named: symbolName, pointSize: 15, weight: .regular)
 
         actions.append(ItemAction(trigger: .singleTap) { [weak self] in
             guard let self else { return }

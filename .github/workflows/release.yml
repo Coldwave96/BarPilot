@@ -1,0 +1,176 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version tag (e.g. v0.2.0). Defaults to v<CFBundleShortVersionString>.'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: macos-latest
+    timeout-minutes: 45
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check icon catalog
+        run: python3 -I assets/icons/build-assets.py --check
+
+      - name: Run unit tests
+        run: >
+          xcodebuild test
+          -project BarPilot.xcodeproj
+          -scheme BarPilot
+          -configuration Debug
+          -destination "platform=macOS"
+          CODE_SIGN_IDENTITY=""
+          DEVELOPMENT_TEAM=""
+          -quiet
+
+      - name: Resolve release version
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          PLIST_VER="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" BarPilot/Info.plist)"
+          if [[ "$EVENT_NAME" == "push" ]]; then
+            TAG="$REF_NAME"
+          elif [[ -n "$INPUT_VERSION" ]]; then
+            TAG="$INPUT_VERSION"
+          else
+            TAG="v${PLIST_VER}"
+          fi
+
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+([.-][0-9A-Za-z.-]+)?$ ]]; then
+            echo "Error: invalid release tag '$TAG' (expected semver like v0.2.0)" >&2
+            exit 1
+          fi
+
+          VERSION="${TAG#v}"
+          if [[ "$VERSION" != "$PLIST_VER" ]]; then
+            echo "Error: tag version ($VERSION) does not match BarPilot/Info.plist CFBundleShortVersionString ($PLIST_VER)" >&2
+            exit 1
+          fi
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+          echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Build Release Universal Binary (arm64 + x86_64)
+        run: >
+          xcodebuild build
+          -project BarPilot.xcodeproj
+          -scheme BarPilot
+          -configuration Release
+          -derivedDataPath .build-release
+          ARCHS="arm64 x86_64"
+          ONLY_ACTIVE_ARCH=NO
+          CODE_SIGN_IDENTITY="-"
+          DEVELOPMENT_TEAM=""
+          ENABLE_HARDENED_RUNTIME=NO
+          -quiet
+
+      - name: Verify Universal binary and ad-hoc signature
+        run: |
+          APP=".build-release/Build/Products/Release/BarPilot.app"
+          BIN="$APP/Contents/MacOS/BarPilot"
+          ARCHS="$(lipo -archs "$BIN")"
+          echo "Architectures: $ARCHS"
+          grep -qw "x86_64" <<<"$ARCHS"
+          grep -qw "arm64" <<<"$ARCHS"
+          codesign --verify --deep --strict "$APP"
+
+      - name: Package Universal DMG, ZIP, and SHA256SUMS
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          APP=".build-release/Build/Products/Release/BarPilot.app"
+          DIST="dist"
+          DMG_STAGE="dmg-stage"
+          DMG_OUT="${DIST}/BarPilot-${VERSION}-universal.dmg"
+          ZIP_OUT="${DIST}/BarPilot-${VERSION}-universal.zip"
+          rm -rf "$DIST" "$DMG_STAGE"
+          mkdir -p "$DIST" "$DMG_STAGE"
+
+          # Create drag-and-drop Universal DMG (retry transient macOS CI hdiutil busy errors)
+          ditto "$APP" "$DMG_STAGE/BarPilot.app"
+          ln -s /Applications "$DMG_STAGE/Applications"
+          for attempt in 1 2 3; do
+            if hdiutil create \
+              -volname "BarPilot ${VERSION}" \
+              -srcfolder "$DMG_STAGE" \
+              -ov \
+              -format UDZO \
+              "$DMG_OUT"; then
+              break
+            fi
+            if [[ "$attempt" -eq 3 ]]; then
+              echo "Error: hdiutil create failed after 3 attempts" >&2
+              exit 1
+            fi
+            sleep 3
+          done
+
+          # Create Universal ZIP
+          ditto -c -k --keepParent "$APP" "$ZIP_OUT"
+
+          # Checksums
+          (
+            cd "$DIST"
+            shasum -a 256 "BarPilot-${VERSION}-universal.dmg" "BarPilot-${VERSION}-universal.zip" > SHA256SUMS.txt
+          )
+          ls -lh "$DIST"
+          cat "${DIST}/SHA256SUMS.txt"
+
+      - name: Upload workflow artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: BarPilot-${{ steps.meta.outputs.version }}-universal
+          path: dist/*
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          VERSION: ${{ steps.meta.outputs.version }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          NOTES=$(cat <<EOF
+          ## BarPilot ${TAG} (Universal: Intel x86_64 + Apple Silicon arm64)
+
+          ### Downloads
+          - \`BarPilot-${VERSION}-universal.dmg\` — Drag **BarPilot.app** into **Applications**
+          - \`BarPilot-${VERSION}-universal.zip\` — Standalone archive
+          - \`SHA256SUMS.txt\` — SHA-256 checksums
+
+          ### First Launch (Ad-hoc Signed Build)
+          This release is ad-hoc signed (not Apple Developer ID notarized). If macOS Gatekeeper blocks the first launch, run:
+
+          \`\`\`bash
+          xattr -dr com.apple.quarantine /Applications/BarPilot.app
+          \`\`\`
+          EOF
+          )
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" dist/* --clobber
+          else
+            gh release create "$TAG" dist/* \
+              --target "$TARGET_SHA" \
+              --title "BarPilot ${TAG}" \
+              --notes "$NOTES"
+          fi

@@ -69,6 +69,11 @@
 		B10000020000000000000002 /* PilotPetRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000020000000000000001 /* PilotPetRenderer.swift */; };
 		B10000020000000000000003 /* PilotPetRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000020000000000000001 /* PilotPetRenderer.swift */; };
 		B10000030000000000000002 /* PilotPetTouchBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000030000000000000001 /* PilotPetTouchBarItem.swift */; };
+		B50000010000000000000002 /* MuteBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50000010000000000000001 /* MuteBarItem.swift */; };
+		B50000020000000000000002 /* LockScreenBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50000020000000000000001 /* LockScreenBarItem.swift */; };
+		B50000030000000000000002 /* WeatherBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50000030000000000000001 /* WeatherBarItem.swift */; };
+		B50000040000000000000002 /* WeatherModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50000040000000000000001 /* WeatherModel.swift */; };
+		B50000040000000000000003 /* WeatherModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B50000040000000000000001 /* WeatherModel.swift */; };
 		B10000030000000000000003 /* PilotPetTouchBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000030000000000000001 /* PilotPetTouchBarItem.swift */; };
 		B10000040000000000000002 /* StatusBusTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000040000000000000001 /* StatusBusTests.swift */; };
 		B10000050000000000000002 /* PilotPetTests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B10000050000000000000001 /* PilotPetTests.swift */; };
@@ -82,18 +87,26 @@
 		B20000040000000000000003 /* AIFloatingPanel.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000040000000000000001 /* AIFloatingPanel.swift */; };
 		B20000050000000000000002 /* AIActionRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000050000000000000001 /* AIActionRunner.swift */; };
 		B20000050000000000000003 /* AIActionRunner.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000050000000000000001 /* AIActionRunner.swift */; };
+		B20000080000000000000002 /* AIProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000080000000000000001 /* AIProfile.swift */; };
+		B20000080000000000000003 /* AIProfile.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000080000000000000001 /* AIProfile.swift */; };
+		B20000090000000000000002 /* SelectedTextReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000090000000000000001 /* SelectedTextReader.swift */; };
+		B20000090000000000000003 /* SelectedTextReader.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000090000000000000001 /* SelectedTextReader.swift */; };
+		B200000A0000000000000002 /* MarkdownAttributedRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000A0000000000000001 /* MarkdownAttributedRenderer.swift */; };
+		B200000A0000000000000003 /* MarkdownAttributedRenderer.swift in Sources */ = {isa = PBXBuildFile; fileRef = B200000A0000000000000001 /* MarkdownAttributedRenderer.swift */; };
 		B20000060000000000000002 /* AIActionTouchBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000060000000000000001 /* AIActionTouchBarItem.swift */; };
 		B20000070000000000000002 /* AITests.swift in Sources */ = {isa = PBXBuildFile; fileRef = B20000070000000000000001 /* AITests.swift */; };
 		B30000010000000000000002 /* PreferencesView.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30000010000000000000001 /* PreferencesView.swift */; };
 		B30000020000000000000002 /* PreferencesWindowController.swift in Sources */ = {isa = PBXBuildFile; fileRef = B30000020000000000000001 /* PreferencesWindowController.swift */; };
+		B60000010000000000000002 /* TerminalTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B60000010000000000000001 /* TerminalTheme.swift */; };
+		B60000010000000000000003 /* TerminalTheme.swift in Sources */ = {isa = PBXBuildFile; fileRef = B60000010000000000000001 /* TerminalTheme.swift */; };
+		B40000010000000000000002 /* barpilot-zsh.zsh in Resources */ = {isa = PBXBuildFile; fileRef = B40000010000000000000001 /* barpilot-zsh.zsh */; };
+		B40000020000000000000002 /* agent-hook.sh in Resources */ = {isa = PBXBuildFile; fileRef = B40000020000000000000001 /* agent-hook.sh */; };
 		4CF222ED26CC43D50025BDA7 /* CPU.swift in Sources */ = {isa = PBXBuildFile; fileRef = 4CF222EC26CC43D40025BDA7 /* CPU.swift */; };
 		60173D3E20C0031B002C305F /* LaunchAtLoginController.m in Sources */ = {isa = PBXBuildFile; fileRef = 60173D3D20C0031B002C305F /* LaunchAtLoginController.m */; };
 		6027D1B92080E52A004FFDC7 /* BrightnessViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6027D1B72080E52A004FFDC7 /* BrightnessViewController.swift */; };
 		6027D1BA2080E52A004FFDC7 /* VolumeViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6027D1B82080E52A004FFDC7 /* VolumeViewController.swift */; };
 		6042B6A72083E03A00C525C8 /* AppScrubberTouchBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6042B6A62083E03A00C525C8 /* AppScrubberTouchBarItem.swift */; };
 		60669B4320AD8FA80074E817 /* GroupBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60669B4220AD8FA80074E817 /* GroupBarItem.swift */; };
-		607EEA4B2087835F009DA5F0 /* WeatherBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 607EEA4A2087835F009DA5F0 /* WeatherBarItem.swift */; };
-		607EEA4D2087A8DA009DA5F0 /* CurrencyBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 607EEA4C2087A8DA009DA5F0 /* CurrencyBarItem.swift */; };
 		60C44AFD20A373A100C0EC91 /* MusicBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60C44AFC20A373A100C0EC91 /* MusicBarItem.swift */; };
 		60F7D454208CC31400ABF5D2 /* InputSourceBarItem.swift in Sources */ = {isa = PBXBuildFile; fileRef = 60F7D453208CC31400ABF5D2 /* InputSourceBarItem.swift */; };
 		B0008E552080286C003AD4DD /* SupportHelpers.swift in Sources */ = {isa = PBXBuildFile; fileRef = B0008E542080286C003AD4DD /* SupportHelpers.swift */; };
@@ -180,6 +193,10 @@
 		B10000010000000000000001 /* StatusBus.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBus.swift; sourceTree = "<group>"; };
 		B10000020000000000000001 /* PilotPetRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotPetRenderer.swift; sourceTree = "<group>"; };
 		B10000030000000000000001 /* PilotPetTouchBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotPetTouchBarItem.swift; sourceTree = "<group>"; };
+		B50000010000000000000001 /* MuteBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MuteBarItem.swift; sourceTree = "<group>"; };
+		B50000020000000000000001 /* LockScreenBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LockScreenBarItem.swift; sourceTree = "<group>"; };
+		B50000030000000000000001 /* WeatherBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherBarItem.swift; sourceTree = "<group>"; };
+		B50000040000000000000001 /* WeatherModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherModel.swift; sourceTree = "<group>"; };
 		B10000040000000000000001 /* StatusBusTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = StatusBusTests.swift; sourceTree = "<group>"; };
 		B10000050000000000000001 /* PilotPetTests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PilotPetTests.swift; sourceTree = "<group>"; };
 		B20000010000000000000001 /* AIKeychainStore.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIKeychainStore.swift; sourceTree = "<group>"; };
@@ -187,10 +204,14 @@
 		B20000030000000000000001 /* SensitiveAppGuard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SensitiveAppGuard.swift; sourceTree = "<group>"; };
 		B20000040000000000000001 /* AIFloatingPanel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIFloatingPanel.swift; sourceTree = "<group>"; };
 		B20000050000000000000001 /* AIActionRunner.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIActionRunner.swift; sourceTree = "<group>"; };
+		B20000080000000000000001 /* AIProfile.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIProfile.swift; sourceTree = "<group>"; };
+		B20000090000000000000001 /* SelectedTextReader.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SelectedTextReader.swift; sourceTree = "<group>"; };
+		B200000A0000000000000001 /* MarkdownAttributedRenderer.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MarkdownAttributedRenderer.swift; sourceTree = "<group>"; };
 		B20000060000000000000001 /* AIActionTouchBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AIActionTouchBarItem.swift; sourceTree = "<group>"; };
 		B20000070000000000000001 /* AITests.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AITests.swift; sourceTree = "<group>"; };
 		B30000010000000000000001 /* PreferencesView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesView.swift; sourceTree = "<group>"; };
 		B30000020000000000000001 /* PreferencesWindowController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = PreferencesWindowController.swift; sourceTree = "<group>"; };
+		B60000010000000000000001 /* TerminalTheme.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = TerminalTheme.swift; sourceTree = "<group>"; };
 		4CF222EC26CC43D40025BDA7 /* CPU.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = CPU.swift; sourceTree = "<group>"; };
 		60173D3C20C0031B002C305F /* LaunchAtLoginController.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = LaunchAtLoginController.h; sourceTree = "<group>"; };
 		60173D3D20C0031B002C305F /* LaunchAtLoginController.m */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = LaunchAtLoginController.m; sourceTree = "<group>"; };
@@ -198,8 +219,6 @@
 		6027D1B82080E52A004FFDC7 /* VolumeViewController.swift */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.swift; path = VolumeViewController.swift; sourceTree = "<group>"; };
 		6042B6A62083E03A00C525C8 /* AppScrubberTouchBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = AppScrubberTouchBarItem.swift; sourceTree = "<group>"; };
 		60669B4220AD8FA80074E817 /* GroupBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = GroupBarItem.swift; sourceTree = "<group>"; };
-		607EEA4A2087835F009DA5F0 /* WeatherBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = WeatherBarItem.swift; sourceTree = "<group>"; };
-		607EEA4C2087A8DA009DA5F0 /* CurrencyBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = CurrencyBarItem.swift; sourceTree = "<group>"; };
 		60C44AFC20A373A100C0EC91 /* MusicBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = MusicBarItem.swift; sourceTree = "<group>"; };
 		60F7D453208CC31400ABF5D2 /* InputSourceBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = InputSourceBarItem.swift; sourceTree = "<group>"; };
 		B0008E542080286C003AD4DD /* SupportHelpers.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SupportHelpers.swift; sourceTree = "<group>"; };
@@ -241,6 +260,8 @@
 		BAF5AB5824317CAF00B04904 /* SwipeItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = SwipeItem.swift; sourceTree = "<group>"; };
 		F29F6A2424BC7148004FF8E4 /* UpNextScrubberTouchBarItem.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = UpNextScrubberTouchBarItem.swift; sourceTree = "<group>"; };
 		F3C2D0000000000000000001 /* LocalizedText.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = LocalizedText.swift; sourceTree = "<group>"; };
+		B40000010000000000000001 /* barpilot-zsh.zsh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "barpilot-zsh.zsh"; sourceTree = "<group>"; };
+		B40000020000000000000001 /* agent-hook.sh */ = {isa = PBXFileReference; lastKnownFileType = text.script.sh; path = "agent-hook.sh"; sourceTree = "<group>"; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -300,11 +321,22 @@
 			isa = PBXGroup;
 			children = (
 				36C2ECD2207B3B1D003CDA33 /* README.md */,
+				B40000000000000000000001 /* hooks */,
 				B082B251205C7D8000BC04DC /* BarPilot */,
 				B082B264205C7D8000BC04DC /* BarPilotTests */,
 				B082B250205C7D8000BC04DC /* Products */,
 				B059D62B205F11E8006E6B86 /* Frameworks */,
 			);
+			sourceTree = "<group>";
+		};
+		B40000000000000000000001 /* hooks */ = {
+			isa = PBXGroup;
+			children = (
+				B40000010000000000000001 /* barpilot-zsh.zsh */,
+				B40000020000000000000001 /* agent-hook.sh */,
+			);
+			name = hooks;
+			path = scripts/hooks;
 			sourceTree = "<group>";
 		};
 		B082B250205C7D8000BC04DC /* Products */ = {
@@ -322,6 +354,7 @@
 				DDC85C25A7EA7DE9BDF8BC27 /* Customizer */,
 				B20000000000000000000001 /* AI */,
 				B30000000000000000000001 /* Preferences */,
+				B60000000000000000000001 /* UI */,
 				B0B88A07208CD12000A2C160 /* Widgets */,
 				B0B1743B207D6ED40004B740 /* CBridge */,
 				B082B256205C7D8000BC04DC /* Assets.xcassets */,
@@ -385,6 +418,9 @@
 			isa = PBXGroup;
 			children = (
 				B20000010000000000000001 /* AIKeychainStore.swift */,
+				B20000080000000000000001 /* AIProfile.swift */,
+				B20000090000000000000001 /* SelectedTextReader.swift */,
+				B200000A0000000000000001 /* MarkdownAttributedRenderer.swift */,
 				B20000020000000000000001 /* AIClient.swift */,
 				B20000030000000000000001 /* SensitiveAppGuard.swift */,
 				B20000040000000000000001 /* AIFloatingPanel.swift */,
@@ -400,6 +436,14 @@
 				B30000020000000000000001 /* PreferencesWindowController.swift */,
 			);
 			path = Preferences;
+			sourceTree = "<group>";
+		};
+		B60000000000000000000001 /* UI */ = {
+			isa = PBXGroup;
+			children = (
+				B60000010000000000000001 /* TerminalTheme.swift */,
+			);
+			path = UI;
 			sourceTree = "<group>";
 		};
 		B0B1743B207D6ED40004B740 /* CBridge */ = {
@@ -429,7 +473,6 @@
 				446ED7527E6FC8D6579EEB61 /* EjectBarItem.swift */,
 				AE29A4CBDAF29E5501C21381 /* BluetoothBatteryBarItem.swift */,
 				4CF222EA26CC00470025BDA7 /* CPUBarItem.swift */,
-				607EEA4C2087A8DA009DA5F0 /* CurrencyBarItem.swift */,
 				B081732B213739FE005D4908 /* DnDBarItem.swift */,
 				D4D000012600000000000001 /* DoNotDisturb.swift */,
 				60669B4220AD8FA80074E817 /* GroupBarItem.swift */,
@@ -440,10 +483,13 @@
 				B08126EE217BD0B900A98970 /* PomodoroBarItem.swift */,
 				B10000020000000000000001 /* PilotPetRenderer.swift */,
 				B10000030000000000000001 /* PilotPetTouchBarItem.swift */,
+				B50000010000000000000001 /* MuteBarItem.swift */,
+				B50000020000000000000001 /* LockScreenBarItem.swift */,
+				B50000030000000000000001 /* WeatherBarItem.swift */,
+				B50000040000000000000001 /* WeatherModel.swift */,
 				B20000060000000000000001 /* AIActionTouchBarItem.swift */,
 				36C2ECD6207B6DAE003CDA33 /* TimeTouchBarItem.swift */,
 				6027D1B82080E52A004FFDC7 /* VolumeViewController.swift */,
-				607EEA4A2087835F009DA5F0 /* WeatherBarItem.swift */,
 				B08126F0217BE19000A98970 /* WidgetProtocol.swift */,
 				B0F54A792295AC7D00B4C509 /* DarkModeBarItem.swift */,
 				F29F6A2424BC7148004FF8E4 /* UpNextScrubberTouchBarItem.swift */,
@@ -545,6 +591,8 @@
 				1A10CA1E0000000000000007 /* Localizable.strings in Resources */,
 				1A10CA1E0000000000000010 /* InfoPlist.strings in Resources */,
 				36C2ECE0207CB1B0003CDA33 /* defaultPreset.json in Resources */,
+				B40000010000000000000002 /* barpilot-zsh.zsh in Resources */,
+				B40000020000000000000002 /* agent-hook.sh in Resources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 		};
@@ -580,14 +628,22 @@
 				B10000010000000000000002 /* StatusBus.swift in Sources */,
 				B10000020000000000000002 /* PilotPetRenderer.swift in Sources */,
 				B10000030000000000000002 /* PilotPetTouchBarItem.swift in Sources */,
+				B50000010000000000000002 /* MuteBarItem.swift in Sources */,
+				B50000020000000000000002 /* LockScreenBarItem.swift in Sources */,
+				B50000030000000000000002 /* WeatherBarItem.swift in Sources */,
+				B50000040000000000000002 /* WeatherModel.swift in Sources */,
 				B20000010000000000000002 /* AIKeychainStore.swift in Sources */,
 				B20000020000000000000002 /* AIClient.swift in Sources */,
 				B20000030000000000000002 /* SensitiveAppGuard.swift in Sources */,
 				B20000040000000000000002 /* AIFloatingPanel.swift in Sources */,
 				B20000050000000000000002 /* AIActionRunner.swift in Sources */,
+				B20000080000000000000002 /* AIProfile.swift in Sources */,
+				B20000090000000000000002 /* SelectedTextReader.swift in Sources */,
+				B200000A0000000000000002 /* MarkdownAttributedRenderer.swift in Sources */,
 				B20000060000000000000002 /* AIActionTouchBarItem.swift in Sources */,
 				B30000010000000000000002 /* PreferencesView.swift in Sources */,
 				B30000020000000000000002 /* PreferencesWindowController.swift in Sources */,
+				B60000010000000000000002 /* TerminalTheme.swift in Sources */,
 				B0F54A7A2295AC7D00B4C509 /* DarkModeBarItem.swift in Sources */,
 				B08126EF217BD0B900A98970 /* PomodoroBarItem.swift in Sources */,
 				4CF222ED26CC43D50025BDA7 /* CPU.swift in Sources */,
@@ -612,7 +668,6 @@
 				60173D3E20C0031B002C305F /* LaunchAtLoginController.m in Sources */,
 				6027D1BA2080E52A004FFDC7 /* VolumeViewController.swift in Sources */,
 				4CDC6E5022FCA93F0069ADD4 /* ShellScriptTouchBarItem.swift in Sources */,
-				607EEA4B2087835F009DA5F0 /* WeatherBarItem.swift in Sources */,
 				F29F6A2524BC7148004FF8E4 /* UpNextScrubberTouchBarItem.swift in Sources */,
 				B09EB1E4207C082000D5C1E0 /* HapticFeedback.swift in Sources */,
 				B08173272135F02B005D4908 /* NightShiftBarItem.swift in Sources */,
@@ -622,7 +677,6 @@
 				36C2ECDB207C3FE7003CDA33 /* ItemsParsing.swift in Sources */,
 				B0A7E9AA205D6AA400EEF070 /* KeyPress.swift in Sources */,
 				36C2ECD7207B6DAE003CDA33 /* TimeTouchBarItem.swift in Sources */,
-				607EEA4D2087A8DA009DA5F0 /* CurrencyBarItem.swift in Sources */,
 				4CC9FEDC22FDEA65001512EB /* AMR_ANSIEscapeHelper.m in Sources */,
 				6027D1B92080E52A004FFDC7 /* BrightnessViewController.swift in Sources */,
 				462E75EC6533EECD67E87F4E /* KeyboardBrightnessViewController.swift in Sources */,
@@ -657,6 +711,7 @@
 				A1C000000000000000000007 /* IconLibraryTests.swift in Sources */,
 				102F40F44C2D3309937A529D /* CustomSlider.swift in Sources */,
 				DD0DE68FBE52C90D956BFB63 /* VolumeViewController.swift in Sources */,
+				B50000040000000000000003 /* WeatherModel.swift in Sources */,
 				6F4495C7C011014FD4994D05 /* KeyboardBrightnessViewController.swift in Sources */,
 				2B13FBE08DCFAB9068F181AF /* SliderTests.swift in Sources */,
 				8345B8DD700AD9AC0D175F9E /* VolumeEjectorTests.swift in Sources */,
@@ -678,6 +733,10 @@
 				B20000030000000000000003 /* SensitiveAppGuard.swift in Sources */,
 				B20000040000000000000003 /* AIFloatingPanel.swift in Sources */,
 				B20000050000000000000003 /* AIActionRunner.swift in Sources */,
+				B20000080000000000000003 /* AIProfile.swift in Sources */,
+				B20000090000000000000003 /* SelectedTextReader.swift in Sources */,
+				B200000A0000000000000003 /* MarkdownAttributedRenderer.swift in Sources */,
+				B60000010000000000000003 /* TerminalTheme.swift in Sources */,
 				B20000070000000000000002 /* AITests.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

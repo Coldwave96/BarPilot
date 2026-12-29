@@ -118,7 +118,12 @@ final class ParseConfigTests: XCTestCase {
         let items = try decode("""
         [
           { "type": "weather" },
-          { "type": "yandexWeather", "refreshInterval": 900 },
+          { "type": "weather", "refreshInterval": 900, "units": "imperial", "city": "Tokyo" },
+          { "type": "weather", "api_key": "legacy", "icon_type": "text" },
+          { "type": "currency", "from": "BTC", "to": "USD" },
+          { "type": "mute" },
+          { "type": "lockScreen" },
+          { "type": "screenSaver" },
           { "type": "keyboardBrightness" },
           { "type": "keyboardBrightness", "refreshInterval": 2 },
           { "type": "sidecar" },
@@ -133,30 +138,78 @@ final class ParseConfigTests: XCTestCase {
         ]
         """)
 
-        guard case let .weather(_, _, apiKey, _) = items[0].type else { return XCTFail() }
-        XCTAssertEqual(apiKey, "")
-        // Legacy yandexWeather alias migrates seamlessly to Open-Meteo (empty API key, metric).
-        guard case .weather(interval: 900, units: "metric", api_key: "", icon_type: "images") = items[1].type else {
-            return XCTFail("Expected legacy yandexWeather alias to decode as Open-Meteo weather")
+        guard case .weather(interval: 1800, units: nil, city: nil) = items[0].type,
+              case .weather(interval: 900, units: "imperial", city: "Tokyo") = items[1].type,
+              case .weather(interval: 1800, units: nil, city: nil) = items[2].type else {
+            return XCTFail("Expected keyless Open-Meteo weather decoding with optional units/city")
+        }
+        // Removed upstream currency widget still degrades safely to "unknown" instead of crashing.
+        guard case .staticButton("unknown") = items[3].type else {
+            return XCTFail("Expected removed currency preset to degrade to unknown button")
+        }
+        guard case .mute = items[4].type,
+              case .lockScreen = items[5].type,
+              case .screenSaver = items[6].type else {
+            return XCTFail("Expected mute / lockScreen / screenSaver decoding")
         }
 
-        guard case .keyboardBrightness(0.5) = items[2].type,
-              case .keyboardBrightness(2) = items[3].type else { return XCTFail() }
+        guard case .keyboardBrightness(0.5) = items[7].type,
+              case .keyboardBrightness(2) = items[8].type else { return XCTFail() }
 
-        guard case .sidecar(nil) = items[4].type,
-              case .sidecar("Studio iPad") = items[5].type else { return XCTFail() }
+        guard case .sidecar(nil) = items[9].type,
+              case .sidecar("Studio iPad") = items[10].type else { return XCTFail() }
 
-        guard case .eject([]) = items[6].type,
-              case .eject(["T7", "XcodeData"]) = items[7].type else { return XCTFail() }
+        guard case .eject([]) = items[11].type,
+              case .eject(["T7", "XcodeData"]) = items[12].type else { return XCTFail() }
 
-        guard case .bluetoothBattery("AA") = items[8].type,
-              case .airpodsBattery("BB") = items[9].type else { return XCTFail() }
+        guard case .bluetoothBattery("AA") = items[13].type,
+              case .airpodsBattery("BB") = items[14].type else { return XCTFail() }
 
-        let groupStyles: [Bool] = items[10...12].compactMap {
+        let groupStyles: [Bool] = items[15...17].compactMap {
             if case let .group(_, showsIcon) = $0.type { return showsIcon }
             return nil
         }
         XCTAssertEqual(groupStyles, [false, true, false])
+    }
+
+    func testWeatherParserWMOUnitsAndPayloadDecoding() {
+        XCTAssertEqual(WeatherParser.effectiveUnit(override: .imperial, preference: .metric), .imperial)
+        XCTAssertEqual(WeatherParser.effectiveUnit(override: .metric, preference: .imperial), .metric)
+        XCTAssertEqual(WeatherParser.effectiveUnit(override: nil, preference: .imperial), .imperial)
+        XCTAssertEqual(WeatherParser.effectiveUnit(override: nil, preference: .metric), .metric)
+
+        let wmoCases: [(Int, Bool, String)] = [
+            (0, true, "sun.max.fill"),
+            (0, false, "moon.stars.fill"),
+            (2, true, "cloud.sun.fill"),
+            (2, false, "cloud.moon.fill"),
+            (3, true, "cloud.fill"),
+            (45, true, "cloud.fog.fill"),
+            (53, true, "cloud.drizzle.fill"),
+            (61, true, "cloud.rain.fill"),
+            (75, true, "cloud.snow.fill"),
+            (95, true, "cloud.bolt.rain.fill"),
+            (999, true, "cloud.sun.fill"),
+        ]
+        for (code, isDay, expected) in wmoCases {
+            let symbol = WeatherParser.symbolName(forWMOCode: code, isDay: isDay)
+            XCTAssertEqual(symbol, expected)
+            XCTAssertNotNil(NSImage(systemSymbolName: symbol, accessibilityDescription: nil), "Missing SF Symbol \(symbol)")
+        }
+
+        let forecast = WeatherParser.parseForecast(from: Data(#"{"current":{"temperature_2m":21.6,"weather_code":0,"is_day":0}}"#.utf8))
+        XCTAssertEqual(forecast, WeatherForecastReading(temperatureText: "22°", symbolName: "moon.stars.fill"))
+
+        let geo = WeatherParser.parseGeocodingLocation(from: Data(#"{"results":[{"name":"Tokyo","latitude":35.6895,"longitude":139.6917}]}"#.utf8))
+        XCTAssertEqual(geo, WeatherLocation(name: "Tokyo", latitude: 35.6895, longitude: 139.6917))
+        XCTAssertNil(WeatherParser.parseGeocodingLocation(from: Data(#"{"results":[{"name":"Bad","latitude":95.0,"longitude":0.0}]}"#.utf8)))
+
+        let geoJS = WeatherParser.parseGeoJSLocation(from: Data(#"{"city":"Shanghai","latitude":"31.2304","longitude":"121.4737"}"#.utf8))
+        XCTAssertEqual(geoJS, WeatherLocation(name: "Shanghai", latitude: 31.2304, longitude: 121.4737))
+
+        let ipWho = WeatherParser.parseIPWhoIsLocation(from: Data(#"{"success":true,"city":"Osaka","latitude":34.6937,"longitude":135.5023}"#.utf8))
+        XCTAssertEqual(ipWho, WeatherLocation(name: "Osaka", latitude: 34.6937, longitude: 135.5023))
+        XCTAssertNil(WeatherParser.parseIPWhoIsLocation(from: Data(#"{"success":false,"city":"Osaka","latitude":34.6937,"longitude":135.5023}"#.utf8)))
     }
 
     func testPilotPetAndAIActionDecoding() throws {

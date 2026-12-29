@@ -516,11 +516,8 @@ final class LivePreviewItemView: NSView, TouchBarPreviewObserver {
             return (configuredTitle ?? fallbackTitle ?? "85%", customImage ?? NSImage(systemSymbolName: "battery.75", accessibilityDescription: nil), 54)
         case "cpu":
             return (configuredTitle ?? fallbackTitle ?? "18%", customImage ?? symbol, 52)
-        case "weather", "yandexWeather":
-            return (configuredTitle ?? fallbackTitle ?? "21°", customImage ?? NSImage(systemSymbolName: "cloud.sun.fill", accessibilityDescription: nil), 56)
-        case "currency":
-            let from = item.json["from"]?.stringValue ?? "BTC"
-            return (configuredTitle ?? fallbackTitle ?? "\(from) 1.00", customImage, 68)
+        case "weather":
+            return (configuredTitle ?? fallbackTitle ?? "21°", customImage ?? NSImage(systemSymbolName: "cloud.sun.fill", accessibilityDescription: nil), 62)
         case "pomodoro":
             let fallback = PomodoroDuration.defaultWork
             let seconds = PomodoroDuration.seconds(item.json["workTime"]?.doubleValue ?? Double(fallback), fallback: fallback)
@@ -533,7 +530,7 @@ final class LivePreviewItemView: NSView, TouchBarPreviewObserver {
         case "music":
             return (configuredTitle ?? fallbackTitle ?? item.typeDisplayName, customImage ?? symbol, 88)
         case "pilotPet":
-            return (configuredTitle ?? fallbackTitle ?? "25:00", customImage ?? symbol, PilotPetTouchBarItem.defaultWidth)
+            return (configuredTitle ?? fallbackTitle ?? PetPreferences.species.localizedName, customImage ?? PilotPetRenderer.previewImage(species: PetPreferences.species, size: NSSize(width: 20, height: 20)), PilotPetTouchBarItem.defaultWidth)
         case "aiAction":
             let iconName = item.json["icon"]?.stringValue.flatMap { $0.isEmpty ? nil : $0 }
             let actionIcon = iconName.flatMap { NSImage(systemSymbolName: $0, accessibilityDescription: nil) }
@@ -572,7 +569,7 @@ final class LivePreviewItemView: NSView, TouchBarPreviewObserver {
             let defaultKnobName: String? = {
                 switch item.type {
                 case "volume": return "volume-up"
-                case "brightness": return "brightness-up"
+                case "brightness": return "brightness-bulb"
                 case "keyboardBrightness": return "keyboard-light-up"
                 default: return nil
                 }
@@ -698,14 +695,16 @@ final class LivePreviewItemView: NSView, TouchBarPreviewObserver {
     }
 
     private func showSlider(_ actual: CustomSlider) -> CGFloat {
+        let knob = (actual.cell as? CustomSliderCell)?.knobImage
         if slider == nil {
             resetFacesIfNeeded(keeping: nil)
-            let knob = (actual.cell as? CustomSliderCell)?.knobImage
             let mirror = knob.map(CustomSlider.init(knob:)) ?? CustomSlider()
             mirror.minValue = actual.minValue
             mirror.maxValue = actual.maxValue
             slider = mirror
             faces.addSubview(mirror)
+        } else if (slider?.cell as? CustomSliderCell)?.knobImage !== knob {
+            slider?.setKnobImage(knob)
         }
         slider?.doubleValue = actual.doubleValue
         return actual.bounds.width > 0 ? actual.bounds.width : 100

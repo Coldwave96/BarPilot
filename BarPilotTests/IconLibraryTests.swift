@@ -74,8 +74,8 @@ final class IconLibraryTests: XCTestCase {
         }
 
         // Names used directly by widgets.
-        for icon in ["bolt", "hourglass", "dnd-on", "dnd-off", "dark-mode-on", "dark-mode-off", "night-shift-on",
-                     "night-shift-off", "sidecar-on", "sidecar-off", "eject", "eject-done",
+        for icon in ["bolt", "hourglass", "brightness-bulb", "dnd-on", "dnd-off", "dark-mode-on", "dark-mode-off",
+                     "night-shift-on", "night-shift-off", "sidecar-on", "sidecar-off", "eject", "eject-done",
                      "airpod-left", "airpod-right", "airpods-case", "mouse", "keyboard", "headphones"] {
             XCTAssertNotNil(IconLibrary.info(for: icon), icon)
         }
@@ -91,23 +91,6 @@ final class IconLibraryTests: XCTestCase {
             XCTAssertLessThanOrEqual(image.size.width, 30.0, "\(symbol) exceeds Touch Bar height and may clip")
             XCTAssertLessThanOrEqual(image.size.height, 30.0, "\(symbol) exceeds Touch Bar height and may clip")
         }
-    }
-
-    func testWeatherMappingsReferenceManifestIcons() {
-        for code in ["01d", "01n", "02d", "02n", "03d", "04n", "09d", "10n", "11d", "13n", "50d"] {
-            guard let name = IconLibrary.weatherIcon(openWeatherCode: code) else { return XCTFail(code) }
-            XCTAssertNotNil(IconLibrary.info(for: name), name)
-        }
-        XCTAssertEqual(IconLibrary.weatherIcon(openWeatherCode: "01n"), "weather-clear-night")
-        XCTAssertNil(IconLibrary.weatherIcon(openWeatherCode: "99d"))
-
-        for wmo in [0, 1, 2, 3, 45, 48, 51, 55, 61, 65, 71, 75, 80, 82, 85, 95, 99] {
-            guard let name = IconLibrary.weatherIcon(wmoCode: wmo, isDay: true) else { return XCTFail("WMO \(wmo)") }
-            XCTAssertNotNil(IconLibrary.info(for: name), name)
-        }
-        XCTAssertEqual(IconLibrary.weatherIcon(wmoCode: 0, isDay: true), "weather-clear-day")
-        XCTAssertEqual(IconLibrary.weatherIcon(wmoCode: 0, isDay: false), "weather-clear-night")
-        XCTAssertNil(IconLibrary.weatherIcon(wmoCode: 999))
     }
 
     // MARK: Loading & JSON decoding

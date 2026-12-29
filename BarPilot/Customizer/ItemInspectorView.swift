@@ -37,7 +37,9 @@ struct ItemInspectorView: View {
             let info = item.typeInfo
             VStack(spacing: 0) {
                 header(item, info: info)
-                Divider()
+                Rectangle()
+                    .fill(TerminalTheme.border)
+                    .frame(height: 1)
                 Form {
                     if !item.isGesture {
                         Section(header: Text("Appearance")) {
@@ -68,34 +70,37 @@ struct ItemInspectorView: View {
                 }
                 .modifier(GroupedFormStyle())
             }
-            .background(Color(NSColor.windowBackgroundColor))
+            .background(TerminalTheme.canvas)
         } else {
             Text("Select an item in the preview or the list")
-                .foregroundColor(.secondary)
+                .font(TerminalTheme.font(size: 12))
+                .foregroundColor(TerminalTheme.textSecondary)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
-                .background(Color(NSColor.windowBackgroundColor))
+                .background(TerminalTheme.canvas)
         }
     }
 
     private func header(_ item: PresetItem, info: ItemTypeInfo?) -> some View {
         HStack(spacing: 12) {
             Image(systemName: item.symbolName)
-                .font(.system(size: 24))
-                .foregroundColor(.accentColor)
+                .font(.system(size: 22))
+                .foregroundColor(TerminalTheme.green)
                 .frame(width: 36)
                 .accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 2) {
-                Text(item.typeDisplayName).font(.headline)
+                Text(item.typeDisplayName)
+                    .font(TerminalTheme.font(size: 13.5, weight: .semibold))
+                    .foregroundColor(TerminalTheme.textPrimary)
                 Text(info?.localizedSummary ?? String(format: NSLocalizedString("Unknown item type “%@”. Only the common fields and the JSON can be edited.", bundle: L10n.bundle, comment: "Inspector header; %@ = JSON type value"), item.type))
-                    .font(.callout)
-                    .foregroundColor(.secondary)
+                    .font(TerminalTheme.font(size: 11))
+                    .foregroundColor(TerminalTheme.textSecondary)
                     .lineLimit(2)
             }
             Spacer()
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
-        .background(Color(NSColor.windowBackgroundColor))
+        .background(TerminalTheme.surface)
     }
 }
 
@@ -103,7 +108,10 @@ struct ItemInspectorView: View {
 struct GroupedFormStyle: ViewModifier {
     func body(content: Content) -> some View {
         if #available(macOS 13.0, *) {
-            content.formStyle(.grouped)
+            content
+                .formStyle(.grouped)
+                .scrollContentBackground(.hidden)
+                .background(TerminalTheme.canvas)
         } else {
             content.padding(.horizontal, 8)
         }

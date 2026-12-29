@@ -1,13 +1,18 @@
 [
   {
-    "type": "escape",
-    "width": 64,
+    "type": "exitTouchbar",
+    "width": 32,
+    "bordered": false,
     "align": "left"
   },
   {
-    "type": "exitTouchbar",
-    "width": 36,
-    "bordered": false,
+    "type": "pilotPet",
+    "width": 104,
+    "align": "left"
+  },
+  {
+    "type": "weather",
+    "width": 62,
     "align": "left"
   },
   {
@@ -71,19 +76,25 @@
     "align": "center"
   },
   {
+    "type": "brightness",
+    "width": 86,
+    "align": "right"
+  },
+  {
     "type": "mute",
-    "width": 36,
+    "width": 32,
     "bordered": false,
-    "align": "center"
+    "align": "right"
   },
   {
     "type": "volume",
-    "width": 110,
-    "align": "center"
+    "width": 86,
+    "align": "right"
   },
   {
-    "type": "pilotPet",
-    "width": 90,
+    "type": "lockScreen",
+    "width": 32,
+    "bordered": false,
     "align": "right"
   }
 ]

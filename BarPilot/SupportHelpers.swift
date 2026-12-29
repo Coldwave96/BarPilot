@@ -18,6 +18,7 @@ enum AppPaths {
     static let standardPresetURL: URL = supportDirectoryURL.appendingPathComponent("items.json")
     static let standardPresetPath: String = standardPresetURL.path
     static let statusBusSocketPath: String = supportDirectoryURL.appendingPathComponent("barpilot.sock").path
+    static let hooksDirectoryURL: URL = supportDirectoryURL.appendingPathComponent("hooks", isDirectory: true)
 }
 
 extension String {

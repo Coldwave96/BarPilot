@@ -14,7 +14,6 @@ enum IconCategory: String, CaseIterable {
     case system = "System"
     case media = "Media"
     case widgets = "Widgets"
-    case weather = "Weather"
     case general = "General"
 
     var title: String { L10n.tr(rawValue) }
@@ -40,6 +39,7 @@ enum IconLibrary {
     static let all: [IconInfo] = [
         IconInfo("brightness-down", "Brightness Down", .system),
         IconInfo("brightness-up", "Brightness Up", .system),
+        IconInfo("brightness-bulb", "Brightness", .system),
         IconInfo("keyboard-light-down", "Keyboard Light Down", .system),
         IconInfo("keyboard-light-up", "Keyboard Light Up", .system),
         IconInfo("display-sleep", "Display Sleep", .system),
@@ -58,6 +58,8 @@ enum IconLibrary {
         IconInfo("close", "Close", .system),
         IconInfo("power", "Power", .system),
         IconInfo("lock", "Lock", .system),
+        IconInfo("lock-screen", "Lock Screen", .system),
+        IconInfo("screen-saver", "Screen Saver", .system),
         IconInfo("gear", "Settings", .system),
         IconInfo("keyboard", "Keyboard", .system),
         IconInfo("app-grid", "Apps", .system),
@@ -84,19 +86,9 @@ enum IconLibrary {
         IconInfo("clock", "Clock", .widgets),
         IconInfo("timer", "Timer", .widgets),
         IconInfo("calendar", "Calendar", .widgets),
-        IconInfo("weather-clear-day", "Sunny", .weather),
-        IconInfo("weather-clear-night", "Clear Night", .weather),
-        IconInfo("weather-partly-cloudy", "Partly Cloudy", .weather),
-        IconInfo("weather-cloudy", "Cloudy", .weather),
-        IconInfo("weather-drizzle", "Drizzle", .weather),
-        IconInfo("weather-rain", "Rain", .weather),
-        IconInfo("weather-thunder", "Thunderstorm", .weather),
-        IconInfo("weather-snow", "Snow", .weather),
-        IconInfo("weather-fog", "Fog", .weather),
-        IconInfo("thermometer", "Temperature", .weather),
+        IconInfo("weather", "Weather", .widgets),
         IconInfo("network-up", "Upload", .widgets),
         IconInfo("network-down", "Download", .widgets),
-        IconInfo("currency", "Currency", .widgets),
         IconInfo("globe", "Globe", .general),
         IconInfo("wifi", "Wi-Fi", .general),
         IconInfo("star", "Star", .general),
@@ -132,6 +124,7 @@ enum IconLibrary {
     static let systemSymbols: [String: String] = [
         "brightness-down": "sun.min",
         "brightness-up": "sun.max",
+        "brightness-bulb": "lightbulb.fill",
         "keyboard-light-down": "light.min",
         "keyboard-light-up": "light.max",
         "display-sleep": "display",
@@ -150,6 +143,8 @@ enum IconLibrary {
         "close": "xmark",
         "power": "power",
         "lock": "lock",
+        "lock-screen": "lock.fill",
+        "screen-saver": "sparkles.tv",
         "gear": "gearshape",
         "keyboard": "keyboard",
         "app-grid": "square.grid.2x2",
@@ -176,12 +171,37 @@ enum IconLibrary {
         "clock": "clock",
         "timer": "timer",
         "calendar": "calendar",
+        "weather": "cloud.sun.fill",
         "network-up": "arrow.up.right",
         "network-down": "arrow.down.right",
-        "currency": "dollarsign.circle",
     ]
 
-    /// General and weather icons are supplied by the icon catalog.
+    private static let symbolCacheLock = NSLock()
+    private static var symbolImageCache: [String: NSImage] = [:]
+
+    /// Cached template SF Symbol configured for Touch Bar / UI use.
+    static func symbolImage(named name: String, pointSize: CGFloat = 15, weight: NSFont.Weight = .regular) -> NSImage? {
+        let key = "\(name)#\(pointSize)#\(weight.rawValue)"
+        symbolCacheLock.lock()
+        if let cached = symbolImageCache[key] {
+            symbolCacheLock.unlock()
+            return cached
+        }
+        symbolCacheLock.unlock()
+
+        guard let base = NSImage(systemSymbolName: name, accessibilityDescription: nil) else {
+            return nil
+        }
+        let configured = base.withSymbolConfiguration(.init(pointSize: pointSize, weight: weight)) ?? base
+        configured.isTemplate = true
+
+        symbolCacheLock.lock()
+        symbolImageCache[key] = configured
+        symbolCacheLock.unlock()
+        return configured
+    }
+
+    /// General outline icons are supplied by the icon catalog.
     static var loader: (String) -> NSImage? = { name in
         if let symbol = systemSymbols[name] {
             return NSImage(systemSymbolName: symbol, accessibilityDescription: nil)
@@ -232,42 +252,12 @@ enum IconLibrary {
         "volumeUp": "volume-up", "volumeDown": "volume-down", "mute": "volume-mute",
         "previous": "previous", "play": "play-pause", "next": "next",
         "sleep": "sleep", "displaySleep": "display-sleep", "delete": "delete",
+        "lockScreen": "lock-screen", "screenSaver": "screen-saver",
         "exitTouchbar": "close", "close": "close",
         "dnd": "dnd-off", "darkMode": "dark-mode-off", "nightShift": "night-shift-off", "cpu": "cpu",
         "sidecar": "sidecar-off", "eject": "eject", "bluetoothBattery": "battery", "airpodsBattery": "airpods-case",
-        "battery": "battery", "timeButton": "clock", "music": "music-note",
+        "battery": "battery", "timeButton": "clock", "music": "music-note", "weather": "weather",
     ]
-
-    /// OpenWeatherMap condition code ("01d", "10n", ...) to icon name.
-    static func weatherIcon(openWeatherCode code: String) -> String? {
-        let night = code.hasSuffix("n")
-        switch code.prefix(2) {
-        case "01": return night ? "weather-clear-night" : "weather-clear-day"
-        case "02": return "weather-partly-cloudy"
-        case "03", "04": return "weather-cloudy"
-        case "09": return "weather-drizzle"
-        case "10": return "weather-rain"
-        case "11": return "weather-thunder"
-        case "13": return "weather-snow"
-        case "50": return "weather-fog"
-        default: return nil
-        }
-    }
-
-    /// WMO weather interpretation code (used by Open-Meteo) to icon name.
-    static func weatherIcon(wmoCode code: Int, isDay: Bool = true) -> String? {
-        switch code {
-        case 0: return isDay ? "weather-clear-day" : "weather-clear-night"
-        case 1, 2: return "weather-partly-cloudy"
-        case 3: return "weather-cloudy"
-        case 45, 48: return "weather-fog"
-        case 51, 53, 55, 56, 57: return "weather-drizzle"
-        case 61, 63, 65, 66, 67, 80, 81, 82: return "weather-rain"
-        case 71, 73, 75, 77, 85, 86: return "weather-snow"
-        case 95, 96, 99: return "weather-thunder"
-        default: return nil
-        }
-    }
 }
 
 /// The BarPilot control strip and menu bar mark.
