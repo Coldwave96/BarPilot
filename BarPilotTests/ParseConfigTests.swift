@@ -172,33 +172,31 @@ final class ParseConfigTests: XCTestCase {
         XCTAssertEqual(groupStyles, [false, true, false])
     }
 
-    func testWeatherParserWMOUnitsAndPayloadDecoding() {
+    func testWeatherParserWMOUnitsAndPayloadDecoding() throws {
         XCTAssertEqual(WeatherParser.effectiveUnit(override: .imperial, preference: .metric), .imperial)
         XCTAssertEqual(WeatherParser.effectiveUnit(override: .metric, preference: .imperial), .metric)
         XCTAssertEqual(WeatherParser.effectiveUnit(override: nil, preference: .imperial), .imperial)
         XCTAssertEqual(WeatherParser.effectiveUnit(override: nil, preference: .metric), .metric)
 
-        let wmoCases: [(Int, Bool, String)] = [
-            (0, true, "sun.max.fill"),
-            (0, false, "moon.stars.fill"),
-            (2, true, "cloud.sun.fill"),
-            (2, false, "cloud.moon.fill"),
-            (3, true, "cloud.fill"),
-            (45, true, "cloud.fog.fill"),
-            (53, true, "cloud.drizzle.fill"),
-            (61, true, "cloud.rain.fill"),
-            (75, true, "cloud.snow.fill"),
-            (95, true, "cloud.bolt.rain.fill"),
-            (999, true, "cloud.sun.fill"),
+        let wmoCases: [(Int, Bool, String, WeatherSky)] = [
+            (0, true, "sun.max.fill", .sun),
+            (0, false, "moon.stars.fill", .night),
+            (2, true, "cloud.sun.fill", .clouds),
+            (2, false, "cloud.moon.fill", .night),
+            (3, true, "cloud.fill", .clouds),
+            (45, true, "cloud.fog.fill", .clouds),
+            (53, true, "cloud.drizzle.fill", .rain),
+            (61, true, "cloud.rain.fill", .rain),
+            (75, false, "cloud.snow.fill", .snow),
+            (95, true, "cloud.bolt.rain.fill", .rain),
+            (999, true, "cloud.sun.fill", .clouds),
         ]
-        for (code, isDay, expected) in wmoCases {
-            let symbol = WeatherParser.symbolName(forWMOCode: code, isDay: isDay)
-            XCTAssertEqual(symbol, expected)
+        for (code, isDay, symbol, sky) in wmoCases {
+            let payload = #"{"current":{"temperature_2m":21.6,"weather_code":\#(code),"is_day":\#(isDay ? 1 : 0)}}"#
+            let forecast = try XCTUnwrap(WeatherParser.parseForecast(from: Data(payload.utf8)))
+            XCTAssertEqual(forecast, WeatherForecastReading(temperatureText: "22°", symbolName: symbol, sky: sky), "WMO \(code)")
             XCTAssertNotNil(NSImage(systemSymbolName: symbol, accessibilityDescription: nil), "Missing SF Symbol \(symbol)")
         }
-
-        let forecast = WeatherParser.parseForecast(from: Data(#"{"current":{"temperature_2m":21.6,"weather_code":0,"is_day":0}}"#.utf8))
-        XCTAssertEqual(forecast, WeatherForecastReading(temperatureText: "22°", symbolName: "moon.stars.fill"))
 
         let geo = WeatherParser.parseGeocodingLocation(from: Data(#"{"results":[{"name":"Tokyo","latitude":35.6895,"longitude":139.6917}]}"#.utf8))
         XCTAssertEqual(geo, WeatherLocation(name: "Tokyo", latitude: 35.6895, longitude: 139.6917))

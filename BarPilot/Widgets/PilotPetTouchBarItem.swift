@@ -30,6 +30,7 @@ struct PetIdleBehaviorController: Equatable {
     private(set) var activity: Activity = .stand
     private(set) var remainingTicks: Int = 2
     private(set) var motionPhase: Int = 0
+    private var destination: CGFloat?
 
     var pose: PetVisualPose {
         switch activity {
@@ -54,8 +55,15 @@ struct PetIdleBehaviorController: Equatable {
     }
 
     mutating func triggerPetting() {
+        destination = nil
         activity = .petted
         remainingTicks = 9 // ~1.5s at 6 FPS
+    }
+
+    mutating func move(toward pointX: CGFloat) {
+        destination = pointX - Self.spriteSize / 2
+        facingLeft = pointX < x + Self.spriteSize / 2
+        activity = facingLeft ? .walkLeft : .walkRight
     }
 
     mutating func clamp(habitatWidth: CGFloat) {
@@ -72,6 +80,22 @@ struct PetIdleBehaviorController: Equatable {
         let minX = Self.edgeInset
         let maxX = max(minX, habitatWidth - Self.spriteSize - Self.edgeInset)
         let canRoam = (maxX - minX) >= 12
+
+        if let destination {
+            let target = min(max(minX, destination), maxX)
+            let distance = target - x
+            if abs(distance) <= Self.walkStep {
+                x = target
+                self.destination = nil
+                activity = .stand
+                remainingTicks = 6
+            } else {
+                facingLeft = distance < 0
+                activity = facingLeft ? .walkLeft : .walkRight
+                x += facingLeft ? -Self.walkStep : Self.walkStep
+            }
+            return
+        }
 
         switch activity {
         case .walkLeft:
@@ -209,9 +233,10 @@ final class PilotPetTouchBarItem: NSCustomTouchBarItem, TouchBarPreviewSource {
         identifier: NSTouchBarItem.Identifier,
         store: StatusBusStore = .shared,
         species: PetSpecies? = nil,
+        bluetoothOutputPublisher: AnyPublisher<Bool, Never>? = nil,
         onPetHaptic: @escaping () -> Void = {}
     ) {
-        petView = PilotPetView(store: store, species: species, onPetHaptic: onPetHaptic)
+        petView = PilotPetView(store: store, species: species, bluetoothOutputPublisher: bluetoothOutputPublisher, onPetHaptic: onPetHaptic)
         super.init(identifier: identifier)
         petView.onPreviewChange = { [weak self] in
             self?.previewChanges.send()
@@ -223,27 +248,39 @@ final class PilotPetTouchBarItem: NSCustomTouchBarItem, TouchBarPreviewSource {
         fatalError("init(coder:) has not been implemented")
     }
 
-    func previewTap(at _: NSPoint) {
-        petView.handleTap()
+    func previewTap(at point: NSPoint) {
+        petView.handleTap(atX: point.x)
     }
 }
 
 final class PilotPetView: NSView {
     var onPreviewChange: (() -> Void)?
 
-    private let store: StatusBusStore
+    private static let bluetoothIndicatorSize: CGFloat = 12
+    private static let bluetoothIndicatorInset: CGFloat = 5
+    private let collection: PetCollection?
+    private let bluetoothOutputPublisher: AnyPublisher<Bool, Never>?
     private let onPetHaptic: () -> Void
     private let spriteView = PilotPetSpriteView()
     private let labelField = NSTextField(labelWithString: "")
+    private let taskCountField = NSTextField(labelWithString: "")
+    private let bluetoothOutputIndicator = NSImageView()
     private let tapButton = NSButton()
+    private let taskPan = NSPanGestureRecognizer()
+    private lazy var labelTrailingToCount = labelField.trailingAnchor.constraint(lessThanOrEqualTo: taskCountField.leadingAnchor, constant: -2)
 
     private(set) var species: PetSpecies
     private var snapshot: StatusBusSnapshot = .idle
+    private var switchableTasks: [StatusBusSnapshot] = []
+    private var selectedTaskSource: String?
+    private var celebrationEndsAt: TimeInterval = 0
     private var idleController = PetIdleBehaviorController()
     private var frameIndex = 0
     private var scheduledInterval: TimeInterval = 0
     private var frameTimer: Timer?
     private var cancellables: Set<AnyCancellable> = []
+    private var bluetoothOutputObservation: AnyCancellable?
+    private var isBluetoothOutputActive = false
     private var workspaceObservers: [NSObjectProtocol] = []
     private var speciesObserver: NSObjectProtocol?
     private var occlusionObserver: NSObjectProtocol?
@@ -253,11 +290,13 @@ final class PilotPetView: NSView {
     private var isSessionActive = true
     private var isInWindow = false
     private var isWindowVisible = false
-    private var currentSpriteX: CGFloat = PetIdleBehaviorController.edgeInset
 
     var isAnimating: Bool { frameTimer != nil }
     var currentPose: PetVisualPose { isRoamingIdle ? idleController.pose : PetVisualPose.from(state: snapshot.state) }
     var displayedText: String { labelField.isHidden ? "" : labelField.stringValue }
+    var isBluetoothOutputIndicatorVisible: Bool { !bluetoothOutputIndicator.isHidden }
+    var taskCount: Int { switchableTasks.count }
+    var isCelebrating: Bool { ProcessInfo.processInfo.systemUptime < celebrationEndsAt }
     var shouldAnimate: Bool {
         isInWindow && isWindowVisible && isScreenAwake && isSystemAwake && isSessionActive && !isHiddenOrHasHiddenAncestor
     }
@@ -269,9 +308,12 @@ final class PilotPetView: NSView {
     init(
         store: StatusBusStore = .shared,
         species: PetSpecies? = nil,
+        collection: PetCollection? = nil,
+        bluetoothOutputPublisher: AnyPublisher<Bool, Never>? = nil,
         onPetHaptic: @escaping () -> Void = {}
     ) {
-        self.store = store
+        self.collection = collection ?? (store === StatusBusStore.shared ? PetCollection.shared : nil)
+        self.bluetoothOutputPublisher = bluetoothOutputPublisher
         self.species = species ?? PetPreferences.species
         self.onPetHaptic = onPetHaptic
         super.init(frame: NSRect(x: 0, y: 0, width: PilotPetTouchBarItem.defaultWidth, height: 30))
@@ -280,8 +322,21 @@ final class PilotPetView: NSView {
         if species == nil {
             observeSpecies()
         }
-        observeStore()
-        renderCurrentState()
+        store.tasksPublisher
+            .sink { [weak self] in self?.updateTasks($0) }
+            .store(in: &cancellables)
+        store.taskSuccessPublisher
+            .sink { [weak self] in self?.celebrationEndsAt = ProcessInfo.processInfo.systemUptime + 1.5 }
+            .store(in: &cancellables)
+        if bluetoothOutputPublisher != nil {
+            NotificationCenter.default.publisher(for: PetPreferences.bluetoothOutputDidChange)
+                .sink { [weak self] _ in self?.updateBluetoothOutputMonitoring() }
+                .store(in: &cancellables)
+        }
+        self.collection?.$wornAccessory.sink { [weak self] accessory in
+            self?.spriteView.accessory = accessory
+            self?.onPreviewChange?()
+        }.store(in: &cancellables)
     }
 
     required init?(coder: NSCoder) {
@@ -303,17 +358,36 @@ final class PilotPetView: NSView {
         labelField.maximumNumberOfLines = 1
         labelField.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
+        taskCountField.translatesAutoresizingMaskIntoConstraints = false
+        taskCountField.font = NSFont.monospacedDigitSystemFont(ofSize: 9, weight: .semibold)
+        taskCountField.alignment = .right
+        taskCountField.textColor = .secondaryLabelColor
+
+        bluetoothOutputIndicator.translatesAutoresizingMaskIntoConstraints = false
+        bluetoothOutputIndicator.image = NSImage(systemSymbolName: "headphones", accessibilityDescription: L10n.tr("Bluetooth Audio Output"))
+        bluetoothOutputIndicator.contentTintColor = .white
+        bluetoothOutputIndicator.isHidden = true
+
         tapButton.translatesAutoresizingMaskIntoConstraints = false
         tapButton.title = ""
         tapButton.isBordered = false
         tapButton.setButtonType(.momentaryChange)
         tapButton.focusRingType = .none
         tapButton.target = self
-        tapButton.action = #selector(handleTap)
+        tapButton.action = #selector(handleButtonTap)
 
         addSubview(spriteView)
         addSubview(labelField)
+        addSubview(taskCountField)
+        addSubview(bluetoothOutputIndicator)
         addSubview(tapButton)
+
+        taskPan.target = self
+        taskPan.action = #selector(handleTaskPan(_:))
+        taskPan.numberOfTouchesRequired = 1
+        taskPan.allowedTouchTypes = .direct
+        taskPan.delaysPrimaryMouseButtonEvents = true
+        addGestureRecognizer(taskPan)
 
         let defaultWidth = widthAnchor.constraint(equalToConstant: PilotPetTouchBarItem.defaultWidth)
         defaultWidth.priority = .defaultHigh
@@ -328,6 +402,13 @@ final class PilotPetView: NSView {
             labelField.leadingAnchor.constraint(equalTo: leadingAnchor, constant: PetIdleBehaviorController.edgeInset + PetIdleBehaviorController.spriteSize + 4),
             labelField.trailingAnchor.constraint(lessThanOrEqualTo: trailingAnchor, constant: -6),
             labelField.centerYAnchor.constraint(equalTo: centerYAnchor),
+            taskCountField.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -5),
+            taskCountField.centerYAnchor.constraint(equalTo: centerYAnchor),
+            taskCountField.widthAnchor.constraint(equalToConstant: 17),
+            bluetoothOutputIndicator.trailingAnchor.constraint(equalTo: trailingAnchor, constant: -Self.bluetoothIndicatorInset),
+            bluetoothOutputIndicator.centerYAnchor.constraint(equalTo: centerYAnchor),
+            bluetoothOutputIndicator.widthAnchor.constraint(equalToConstant: Self.bluetoothIndicatorSize),
+            bluetoothOutputIndicator.heightAnchor.constraint(equalToConstant: Self.bluetoothIndicatorSize),
             tapButton.leadingAnchor.constraint(equalTo: leadingAnchor),
             tapButton.trailingAnchor.constraint(equalTo: trailingAnchor),
             tapButton.topAnchor.constraint(equalTo: topAnchor),
@@ -338,21 +419,22 @@ final class PilotPetView: NSView {
     override func layout() {
         super.layout()
         if isRoamingIdle {
-            idleController.clamp(habitatWidth: effectiveHabitatWidth)
-            currentSpriteX = idleController.x
-            spriteView.update(
-                species: species,
-                pose: currentPose,
-                frame: frameIndex,
-                facingLeft: idleController.facingLeft,
-                offsetX: currentSpriteX,
-                offsetY: idleController.verticalOffset(for: species.locomotion)
-            )
+            updateSprite()
         }
     }
 
     private var effectiveHabitatWidth: CGFloat {
         bounds.width > 0 ? bounds.width : PilotPetTouchBarItem.defaultWidth
+    }
+
+    private var showsBluetoothOutputIndicator: Bool {
+        let minWidth = PetIdleBehaviorController.spriteSize + PetIdleBehaviorController.edgeInset * 2
+            + Self.bluetoothIndicatorSize + Self.bluetoothIndicatorInset
+        return isRoamingIdle && isBluetoothOutputActive && effectiveHabitatWidth >= minWidth
+    }
+
+    private var roamingHabitatWidth: CGFloat {
+        effectiveHabitatWidth - (showsBluetoothOutputIndicator ? Self.bluetoothIndicatorSize + Self.bluetoothIndicatorInset : 0)
     }
 
     /// Private AppKit windows hosting Touch Bar content (NSFunctionRow / DFR) are not backed
@@ -365,22 +447,46 @@ final class PilotPetView: NSView {
         return window.screen == nil
     }
 
-    private func observeStore() {
-        store.publisher
-            .receive(on: DispatchQueue.main)
-            .sink { [weak self] next in
-                guard let self else { return }
-                let previousRoaming = self.isRoamingIdle
-                let stateChanged = next.state != self.snapshot.state
-                self.snapshot = next
-                if stateChanged || previousRoaming != self.isRoamingIdle {
-                    self.frameIndex = 0
-                }
-                self.renderCurrentState()
-                self.updateAnimationTimer()
-                self.onPreviewChange?()
-            }
-            .store(in: &cancellables)
+    private func updateTasks(_ tasks: [StatusBusSnapshot]) {
+        switchableTasks = tasks.filter { $0.state != .done }
+        let showsCount = taskCount > 1
+        taskCountField.isHidden = !showsCount
+        taskCountField.stringValue = showsCount ? String(taskCount) : ""
+        labelTrailingToCount.isActive = showsCount
+        if taskPan.isEnabled != showsCount {
+            taskPan.isEnabled = showsCount
+        }
+
+        let selected = selectedTaskSource.flatMap { source in switchableTasks.first { $0.source == source } }
+        selectedTaskSource = selected?.source
+        showTask(selected ?? tasks.first ?? .idle)
+    }
+
+    private func showTask(_ next: StatusBusSnapshot) {
+        if next.state != snapshot.state || next.source != snapshot.source {
+            frameIndex = 0
+        }
+        snapshot = next
+        labelField.isHidden = isRoamingIdle
+        labelField.stringValue = isRoamingIdle ? "" : (snapshot.label ?? PilotPetRenderer.defaultLabel(for: snapshot.state))
+        labelField.textColor = PilotPetRenderer.textColor(for: snapshot.state)
+        renderCurrentState()
+        updateAnimationTimer()
+        onPreviewChange?()
+    }
+
+    @objc private func handleTaskPan(_ sender: NSPanGestureRecognizer) {
+        guard sender.state == .ended else { return }
+        let distance = sender.translation(in: self)
+        guard abs(distance.x) >= 12, abs(distance.x) > abs(distance.y) else { return }
+        cycleTask(forward: distance.x < 0)
+    }
+
+    func cycleTask(forward: Bool) {
+        guard taskCount > 1, let index = switchableTasks.firstIndex(where: { $0.source == snapshot.source }) else { return }
+        let next = switchableTasks[(index + (forward ? 1 : taskCount - 1)) % taskCount]
+        selectedTaskSource = next.source
+        showTask(next)
     }
 
     private func observeSpecies() {
@@ -445,7 +551,7 @@ final class PilotPetView: NSView {
         guard let window else {
             isInWindow = false
             isWindowVisible = false
-            updateAnimationTimer()
+            updateVisibility()
             return
         }
 
@@ -463,60 +569,106 @@ final class PilotPetView: NSView {
                 self.setWindowOcclusionVisible(window.occlusionState.contains(.visible))
             }
         }
-        updateAnimationTimer()
+        updateVisibility()
     }
 
     override func viewDidHide() {
         super.viewDidHide()
-        updateAnimationTimer()
+        updateVisibility()
     }
 
     override func viewDidUnhide() {
         super.viewDidUnhide()
-        updateAnimationTimer()
+        updateVisibility()
     }
 
     // Internal hooks for deterministic 0 FPS unit tests.
     func setScreenAwake(_ awake: Bool) {
         isScreenAwake = awake
-        updateAnimationTimer()
+        updateVisibility()
     }
 
     func setSystemAwake(_ awake: Bool) {
         isSystemAwake = awake
-        updateAnimationTimer()
+        updateVisibility()
     }
 
     func setSessionActive(_ active: Bool) {
         isSessionActive = active
-        updateAnimationTimer()
+        updateVisibility()
     }
 
     func setWindowOcclusionVisible(_ visible: Bool) {
         isWindowVisible = visible
-        updateAnimationTimer()
+        updateVisibility()
     }
 
     func attachForTesting(inWindow: Bool, visible: Bool) {
         isInWindow = inWindow
         isWindowVisible = visible
-        updateAnimationTimer()
+        updateVisibility()
     }
 
-    @objc func handleTap() {
-        if let appId = snapshot.app, !appId.isEmpty {
-            activateApplication(bundleIdentifier: appId)
+    private func updateVisibility() {
+        updateAnimationTimer()
+        updateBluetoothOutputMonitoring()
+    }
+
+    private func updateBluetoothOutputMonitoring() {
+        guard let bluetoothOutputPublisher, PetPreferences.showsBluetoothOutput, shouldAnimate else {
+            bluetoothOutputObservation = nil
+            setBluetoothOutputActive(false)
+            return
+        }
+        guard bluetoothOutputObservation == nil else { return }
+        bluetoothOutputObservation = bluetoothOutputPublisher.sink { [weak self] active in
+            self?.setBluetoothOutputActive(active)
+        }
+    }
+
+    private func setBluetoothOutputActive(_ active: Bool) {
+        guard isBluetoothOutputActive != active else { return }
+        isBluetoothOutputActive = active
+        updateSprite()
+    }
+
+    @objc private func handleButtonTap() {
+        if let event = NSApp.currentEvent {
+            switch event.type {
+            case .directTouch:
+                let touch = event.touches(matching: .ended, in: tapButton).first { $0.type == .direct }
+                handleTap(atX: touch?.location(in: self).x)
+                return
+            case .leftMouseDown, .leftMouseUp:
+                if let window, event.window === window {
+                    handleTap(atX: convert(event.locationInWindow, from: nil).x)
+                    return
+                }
+            default:
+                break
+            }
+        }
+        handleTap()
+    }
+
+    func handleTap(atX pointX: CGFloat? = nil) {
+        guard isRoamingIdle else {
+            if let appId = snapshot.app { activateApplication(bundleIdentifier: appId) }
             return
         }
 
-        if snapshot.state == .idle {
+        let spriteRange = idleController.x ... (idleController.x + PetIdleBehaviorController.spriteSize)
+        if let pointX, !spriteRange.contains(pointX) {
+            idleController.move(toward: pointX)
+        } else {
             idleController.triggerPetting()
-            frameIndex = 0
+            collection?.unlock(.heartPin)
             onPetHaptic()
-            renderCurrentState()
-            updateAnimationTimer()
-            onPreviewChange?()
         }
+        frameIndex = 0
+        renderCurrentState()
+        updateAnimationTimer()
+        onPreviewChange?()
     }
 
     private func activateApplication(bundleIdentifier: String) {
@@ -568,20 +720,15 @@ final class PilotPetView: NSView {
             return
         }
 
+        let previousPose = currentPose
         if isRoamingIdle {
-            let previousPose = idleController.pose
-            idleController.tick(habitatWidth: effectiveHabitatWidth, locomotion: species.locomotion)
-            if idleController.pose != previousPose {
-                frameIndex = 0
-                updateAnimationTimer()
-            } else {
-                let count = PilotPetRenderer.frameCount(for: species, pose: idleController.pose)
-                frameIndex = (frameIndex + 1) % max(1, count)
-            }
+            idleController.tick(habitatWidth: roamingHabitatWidth, locomotion: species.locomotion)
+        }
+        if currentPose != previousPose {
+            frameIndex = 0
+            updateAnimationTimer()
         } else {
-            let pose = PetVisualPose.from(state: snapshot.state)
-            let count = PilotPetRenderer.frameCount(for: species, pose: pose)
-            frameIndex = (frameIndex + 1) % max(1, count)
+            frameIndex = (frameIndex + 1) % PilotPetRenderer.frameCount(for: species, pose: currentPose)
         }
 
         renderCurrentState()
@@ -589,30 +736,27 @@ final class PilotPetView: NSView {
     }
 
     private func renderCurrentState() {
-        let pose = currentPose
-        let facingLeft = isRoamingIdle ? idleController.facingLeft : false
-        if isRoamingIdle {
-            idleController.clamp(habitatWidth: effectiveHabitatWidth)
-            currentSpriteX = idleController.x
-            labelField.isHidden = true
-            labelField.stringValue = ""
-        } else {
-            currentSpriteX = PetIdleBehaviorController.edgeInset
-            labelField.isHidden = false
-            labelField.stringValue = snapshot.label ?? PilotPetRenderer.defaultLabel(for: snapshot.state)
-            labelField.textColor = PilotPetRenderer.textColor(for: snapshot.state)
-        }
+        updateSprite()
+        let accentState = isCelebrating && frameIndex.isMultiple(of: 2) ? .done : snapshot.state
+        layer?.borderColor = PilotPetRenderer.accentColor(for: accentState).cgColor
+    }
 
-        let offsetY = isRoamingIdle ? idleController.verticalOffset(for: species.locomotion) : 0
-        spriteView.update(
+    private func updateSprite() {
+        let roaming = isRoamingIdle
+        bluetoothOutputIndicator.isHidden = !showsBluetoothOutputIndicator
+        if roaming {
+            idleController.clamp(habitatWidth: roamingHabitatWidth)
+        }
+        spriteView.content = PilotPetSpriteView.Content(
             species: species,
-            pose: pose,
+            pose: currentPose,
             frame: frameIndex,
-            facingLeft: facingLeft,
-            offsetX: currentSpriteX,
-            offsetY: offsetY
+            facingLeft: roaming && idleController.facingLeft,
+            offsetX: roaming ? idleController.x : PetIdleBehaviorController.edgeInset,
+            offsetY: roaming ? idleController.verticalOffset(for: species.locomotion) : 0,
+            habitat: roaming ? WeatherSkyCache.shared.sky() : nil,
+            habitatPhase: roaming ? idleController.motionPhase : 0
         )
-        layer?.borderColor = PilotPetRenderer.accentColor(for: snapshot.state).cgColor
     }
 
     deinit {
@@ -633,49 +777,42 @@ final class PilotPetView: NSView {
 }
 
 private final class PilotPetSpriteView: NSView {
-    private var hasRendered = false
-    private var species: PetSpecies = .aviatorCat
-    private var pose: PetVisualPose = .idleStand
-    private var frameIndex = 0
-    private var facingLeft = false
-    private var offsetX: CGFloat = PetIdleBehaviorController.edgeInset
-    private var offsetY: CGFloat = 0
+    struct Content: Equatable {
+        let species: PetSpecies
+        let pose: PetVisualPose
+        let frame: Int
+        let facingLeft: Bool
+        let offsetX: CGFloat
+        let offsetY: CGFloat
+        let habitat: WeatherSky?
+        let habitatPhase: Int
+    }
 
-    func update(species: PetSpecies, pose: PetVisualPose, frame: Int, facingLeft: Bool, offsetX: CGFloat, offsetY: CGFloat) {
-        if hasRendered
-            && self.species == species
-            && self.pose == pose
-            && self.frameIndex == frame
-            && self.facingLeft == facingLeft
-            && self.offsetX == offsetX
-            && self.offsetY == offsetY {
-            return
-        }
-        hasRendered = true
-        self.species = species
-        self.pose = pose
-        self.frameIndex = frame
-        self.facingLeft = facingLeft
-        self.offsetX = offsetX
-        self.offsetY = offsetY
-        needsDisplay = true
+    var content: Content? {
+        didSet { if content != oldValue { needsDisplay = true } }
+    }
+
+    var accessory: PetAccessory = .none {
+        didSet { if accessory != oldValue { needsDisplay = true } }
     }
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard let context = NSGraphicsContext.current?.cgContext else { return }
+        guard let content, let context = NSGraphicsContext.current?.cgContext else { return }
+        content.habitat?.draw(in: context, bounds: bounds, species: content.species, phase: content.habitatPhase)
         let size = PetIdleBehaviorController.spriteSize
         let centeredY = floor((bounds.height - size) * 0.5)
         let maxY = max(0, bounds.height - size)
-        let y = min(max(0, centeredY + round(offsetY)), maxY)
-        let spriteRect = CGRect(x: round(offsetX), y: y, width: size, height: size)
+        let originY = min(max(0, centeredY + round(content.offsetY)), maxY)
+        let spriteRect = CGRect(x: round(content.offsetX), y: originY, width: size, height: size)
         PilotPetRenderer.draw(
-            species: species,
-            pose: pose,
-            frame: frameIndex,
-            facingLeft: facingLeft,
+            species: content.species,
+            pose: content.pose,
+            frame: content.frame,
+            facingLeft: content.facingLeft,
             in: context,
             rect: spriteRect
         )
+        accessory.draw(in: context, beside: spriteRect, facingLeft: content.facingLeft)
     }
 }

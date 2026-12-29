@@ -29,9 +29,31 @@ struct WeatherLocation: Equatable {
     let longitude: Double
 }
 
+enum WeatherSky: Equatable {
+    case sun, clouds, rain, snow, night
+}
+
 struct WeatherForecastReading: Equatable {
     let temperatureText: String
     let symbolName: String
+    let sky: WeatherSky
+}
+
+struct WeatherSkyCache {
+    @MainActor static var shared = WeatherSkyCache()
+    private var latest: (sky: WeatherSky, fetchedAt: Date)?
+
+    mutating func record(_ sky: WeatherSky, at date: Date = Date()) {
+        latest = (sky, date)
+    }
+
+    func sky(at date: Date = Date()) -> WeatherSky {
+        if let latest, (0 ..< 3600).contains(date.timeIntervalSince(latest.fetchedAt)) {
+            return latest.sky
+        }
+        let hour = Calendar.current.component(.hour, from: date)
+        return (6 ..< 19).contains(hour) ? .sun : .night
+    }
 }
 
 enum WeatherParser {
@@ -83,17 +105,18 @@ enum WeatherParser {
         override ?? preference
     }
 
-    static func symbolName(forWMOCode code: Int, isDay: Bool) -> String {
+    private static func conditions(forWMOCode code: Int, isDay: Bool) -> (symbol: String, sky: WeatherSky) {
+        let cloudySky: WeatherSky = isDay ? .clouds : .night
         switch code {
-        case 0: return isDay ? "sun.max.fill" : "moon.stars.fill"
-        case 1, 2: return isDay ? "cloud.sun.fill" : "cloud.moon.fill"
-        case 3: return "cloud.fill"
-        case 45, 48: return "cloud.fog.fill"
-        case 51, 53, 55, 56, 57: return "cloud.drizzle.fill"
-        case 61, 63, 65, 66, 67, 80, 81, 82: return "cloud.rain.fill"
-        case 71, 73, 75, 77, 85, 86: return "cloud.snow.fill"
-        case 95, 96, 99: return "cloud.bolt.rain.fill"
-        default: return "cloud.sun.fill"
+        case 0: return isDay ? ("sun.max.fill", .sun) : ("moon.stars.fill", .night)
+        case 1, 2: return (isDay ? "cloud.sun.fill" : "cloud.moon.fill", cloudySky)
+        case 3: return ("cloud.fill", cloudySky)
+        case 45, 48: return ("cloud.fog.fill", cloudySky)
+        case 51, 53, 55, 56, 57: return ("cloud.drizzle.fill", .rain)
+        case 61, 63, 65, 66, 67, 80, 81, 82: return ("cloud.rain.fill", .rain)
+        case 71, 73, 75, 77, 85, 86: return ("cloud.snow.fill", .snow)
+        case 95, 96, 99: return ("cloud.bolt.rain.fill", .rain)
+        default: return ("cloud.sun.fill", cloudySky)
         }
     }
 
@@ -133,9 +156,9 @@ enum WeatherParser {
             return nil
         }
         let isDay = (decoded.current.is_day ?? 1) != 0
-        let symbolName = symbolName(forWMOCode: decoded.current.weather_code, isDay: isDay)
+        let conditions = conditions(forWMOCode: decoded.current.weather_code, isDay: isDay)
         let temperatureText = "\(Int(decoded.current.temperature_2m.rounded()))°"
-        return WeatherForecastReading(temperatureText: temperatureText, symbolName: symbolName)
+        return WeatherForecastReading(temperatureText: temperatureText, symbolName: conditions.symbol, sky: conditions.sky)
     }
 }
 

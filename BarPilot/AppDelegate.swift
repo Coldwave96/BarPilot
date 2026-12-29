@@ -10,6 +10,7 @@ import Cocoa
 import ServiceManagement
 
 @NSApplicationMain
+@MainActor
 class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     var isBlockedApp: Bool = false
@@ -120,6 +121,11 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc func resetPetToIdle(_: Any?) {
         StatusBusStore.shared.resetToIdle()
+    }
+
+    @objc private func selectPetAccessory(_ item: NSMenuItem) {
+        guard let accessory = item.representedObject as? PetAccessory else { return }
+        PetCollection.shared.equip(accessory)
     }
 
     @objc func selectAIProfile(_ item: NSMenuItem) {
@@ -240,6 +246,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             submenu.addItem(item)
         }
         submenu.addItem(.separator())
+        let accessories = NSMenu()
+        accessories.autoenablesItems = false
+        for accessory in PetAccessory.allCases {
+            let item = accessories.addItem(withTitle: "", action: #selector(selectPetAccessory(_:)), keyEquivalent: "")
+            item.target = self
+            item.representedObject = accessory
+        }
+        updatePetAccessoriesMenu(accessories)
+        let collectionItem = NSMenuItem(title: L10n.tr("Accessories"), action: nil, keyEquivalent: "")
+        collectionItem.submenu = accessories
+        submenu.addItem(collectionItem)
+
+        let bluetoothOutputItem = submenu.addItem(withTitle: L10n.tr("Show Bluetooth Audio Output"), action: #selector(togglePetBluetoothOutput(_:)), keyEquivalent: "")
+        bluetoothOutputItem.target = self
+
         let resetItem = NSMenuItem(title: NSLocalizedString("Reset Pet to Idle", bundle: L10n.bundle, comment: "Status menu"), action: #selector(resetPetToIdle(_:)), keyEquivalent: "")
         resetItem.target = self
         submenu.addItem(resetItem)
@@ -248,6 +269,21 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let parent = NSMenuItem(title: NSLocalizedString("Pet", bundle: L10n.bundle, comment: "Status menu submenu"), action: nil, keyEquivalent: "")
         parent.submenu = submenu
         return parent
+    }
+
+    @objc private func togglePetBluetoothOutput(_: NSMenuItem) {
+        PetPreferences.showsBluetoothOutput.toggle()
+    }
+
+    private func updatePetAccessoriesMenu(_ menu: NSMenu) {
+        let collection = PetCollection.shared
+        for item in menu.items {
+            guard let accessory = item.representedObject as? PetAccessory else { continue }
+            let isUnlocked = collection.isUnlocked(accessory)
+            item.title = accessory.menuTitle(isUnlocked: isUnlocked)
+            item.isEnabled = isUnlocked
+            item.state = collection.wornAccessory == accessory ? .on : .off
+        }
     }
 
     private func rebuildAIProfileSubmenu(_ submenu: NSMenu) {
@@ -306,6 +342,10 @@ class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             for item in petSubmenu.items {
                 if let raw = item.representedObject as? String, let species = PetSpecies(rawValue: raw) {
                     item.state = species == current ? .on : .off
+                } else if item.action == #selector(togglePetBluetoothOutput(_:)) {
+                    item.state = PetPreferences.showsBluetoothOutput ? .on : .off
+                } else if let accessories = item.submenu {
+                    updatePetAccessoriesMenu(accessories)
                 }
             }
         }

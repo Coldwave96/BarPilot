@@ -216,6 +216,7 @@ class SliderTouchBarItem: NSCustomTouchBarItem, TouchBarPreviewSource {
         sliderItem.action = #selector(handleSliderChanged(_:))
         sliderItem.minValue = 0.0
         sliderItem.maxValue = 100.0
+        sliderItem.isContinuous = true
 
         view = sliderItem
         sliderItem.applyDefaultTouchBarWidth()

@@ -45,8 +45,12 @@ Every companion is drawn procedurally with CoreGraphics using crisp nearest-neig
 | **Koi Fish** | `koi` | **Continuous swim** | Kohaku red-white koi with undulating `±1.5pt` wave |
 | **Eagle** | `eagle` | **Continuous fly** | Bald eagle with flapping wings & soaring arc |
 
-- **Interactive**: Tap while idle to pet (hearts + gentle haptic feedback); tap during an active task to jump straight back to the reporting app.
-- **Multi-state**: Distinct animations for `idle`, `working`, `waiting` (bright yellow `!`), `done` (stars), and `error` (smoke + red `!`).
+- **Interactive**: While idle, tap the pet for hearts and haptics, or tap a spot beside it to call it over.
+- **Task switcher**: When several tasks are active, the pet shows a count. Swipe left or right over the pet to switch tasks, and tap to open the selected task's app.
+- **Celebrations**: Each species has a distinct `done` animation. Finishing a task behind another one briefly lights the border, without hiding the task you're viewing. Cancelling a command doesn't count as a success.
+- **Pixel habitat**: The idle backdrop uses recent data from the weather widget, including rain and snow. With no recent forecast, it follows local day and night without making another network request.
+- **Accessories**: Petting for the first time unlocks the Heart Pin; completing a reported task unlocks the Flight Star. Choose what to wear under **Pet → Accessories**. No feeding, streaks, or missed-day penalties.
+- **Bluetooth audio output**: Enable **Pet → Show Bluetooth Audio Output** to see a headphone icon beside the idle pet when the Mac's default output is a Bluetooth device. No extra permissions or plugins. The icon doesn't indicate playback, battery level, or whether headphones are being worn.
 
 <div align="center">
   <img src="docs/images/preferences-pets.png" width="88%" alt="BarPilot Electronic Pets Preferences" />

@@ -1,5 +1,6 @@
 import AppKit
 import AudioToolbox
+import Combine
 import CoreAudio
 
 /// Thread-safe, value-based CoreAudio output helpers shared by `VolumeViewController` and `MuteBarItem`.
@@ -30,14 +31,44 @@ enum CoreAudioOutput {
         mElement: kAudioObjectPropertyElementMain
     )
 
+    private static func readUInt32(object: AudioObjectID, address: AudioObjectPropertyAddress) -> UInt32? {
+        guard object != AudioObjectID(kAudioObjectUnknown) else { return nil }
+        var property = address
+        var value: UInt32 = 0
+        var size = UInt32(MemoryLayout.size(ofValue: value))
+        guard AudioObjectGetPropertyData(object, &property, 0, nil, &size, &value) == noErr else { return nil }
+        return value
+    }
+
     static var defaultDeviceID: AudioObjectID {
-        var deviceID = AudioObjectID(kAudioObjectUnknown)
-        var size = UInt32(MemoryLayout<AudioObjectID>.size)
-        var address = routeAddress
-        guard AudioObjectGetPropertyData(AudioObjectID(kAudioObjectSystemObject), &address, 0, nil, &size, &deviceID) == noErr else {
-            return AudioObjectID(kAudioObjectUnknown)
-        }
-        return deviceID
+        readUInt32(object: AudioObjectID(kAudioObjectSystemObject), address: routeAddress) ?? AudioObjectID(kAudioObjectUnknown)
+    }
+
+    private static var defaultTransportType: UInt32? {
+        let address = AudioObjectPropertyAddress(
+            mSelector: kAudioDevicePropertyTransportType,
+            mScope: kAudioObjectPropertyScopeGlobal,
+            mElement: kAudioObjectPropertyElementMain
+        )
+        return readUInt32(object: defaultDeviceID, address: address)
+    }
+
+    static func isBluetoothTransport(_ transportType: UInt32?) -> Bool {
+        transportType == UInt32(kAudioDeviceTransportTypeBluetooth) || transportType == UInt32(kAudioDeviceTransportTypeBluetoothLE)
+    }
+
+    static func bluetoothOutputPublisher() -> AnyPublisher<Bool, Never> {
+        Deferred {
+            let systemObject = AudioObjectID(kAudioObjectSystemObject)
+            let output = CurrentValueSubject<Bool, Never>(false)
+            let refresh = { output.send(isBluetoothTransport(defaultTransportType)) }
+            let listener: AudioObjectPropertyListenerBlock = { _, _ in refresh() }
+            addListener(object: systemObject, address: routeAddress, block: listener)
+            refresh()
+            return output.removeDuplicates().handleEvents(receiveCancel: {
+                removeListener(object: systemObject, address: routeAddress, block: listener)
+            })
+        }.eraseToAnyPublisher()
     }
 
     static func outputVolume(device: AudioObjectID = defaultDeviceID) -> Float32 {
@@ -65,12 +96,7 @@ enum CoreAudioOutput {
     }
 
     static func isMuted(device: AudioObjectID = defaultDeviceID) -> Bool? {
-        guard device != AudioObjectID(kAudioObjectUnknown) else { return nil }
-        var muteVal: UInt32 = 0
-        var size = UInt32(MemoryLayout.size(ofValue: muteVal))
-        var address = muteAddress
-        guard AudioObjectGetPropertyData(device, &address, 0, nil, &size, &muteVal) == noErr else { return nil }
-        return muteVal != 0
+        readUInt32(object: device, address: muteAddress).map { $0 != 0 }
     }
 
     static func canSetMute(device: AudioObjectID) -> Bool {

@@ -1,49 +1,44 @@
 import AppKit
+import CoreAudio
 import XCTest
 
 final class SliderTests: XCTestCase {
-    private final class Sink: NSObject {
-        var count = 0
-        @objc func changed(_: Any) { count += 1 }
+    private final class RecordingSliderItem: SliderTouchBarItem {
+        var level: Float?
+
+        override func userDidChangeLevel(_ normalized: Float) {
+            level = normalized
+        }
     }
 
-    func testSystemValueIsShownWhenTheUserIsNotMovingTheSlider() {
-        let slider = CustomSlider()
-        slider.maxValue = 100
-        slider.showSystemValue(40)
+    func testSliderDispatchesNormalizedInputAndIgnoresStaleSystemValue() {
+        let item = RecordingSliderItem(identifier: .init("test.slider"), usesDynamicKnob: true)
+        let slider = item.sliderItem
+        item.updateDisplayedLevel(0.4)
         XCTAssertEqual(slider.floatValue, 40)
-    }
+        XCTAssertNil(item.level)
 
-    func testSystemValueIsIgnoredRightAfterUserInput() {
-        let sink = Sink()
-        let slider = CustomSlider()
-        slider.maxValue = 100
-        slider.target = sink
-        slider.action = #selector(Sink.changed(_:))
-        slider.floatValue = 70
-        // The cell calls sendAction for every movement of the finger.
-        _ = slider.sendAction(slider.action, to: slider.target)
-        XCTAssertTrue(slider.isHoldingUserChange)
-        slider.showSystemValue(20)
-        XCTAssertEqual(slider.floatValue, 70, "a polled value must not pull the knob away from the finger")
+        XCTAssertTrue(slider.isContinuous)
+        slider.floatValue = 25
+        XCTAssertTrue(slider.sendAction(slider.action, to: slider.target))
+        XCTAssertEqual(item.level, 0.25)
+        item.updateDisplayedLevel(0.4)
+        XCTAssertEqual(slider.floatValue, 25, "a polled value must not pull the knob away from the finger")
     }
 
     func testDynamicKnobSliderPreservesTargetActionAndRange() {
-        let sink = Sink()
-        let item = SliderTouchBarItem(identifier: .init("test.dynamic"), image: nil, usesDynamicKnob: true)
+        let item = SliderTouchBarItem(identifier: .init("test.dynamic"), usesDynamicKnob: true)
         let slider = item.sliderItem
-        slider.target = sink
-        slider.action = #selector(Sink.changed(_:))
+        let action = slider.action
         slider.doubleValue = 55
 
         XCTAssertTrue(slider.cell is CustomSliderCell, "usesDynamicKnob must install CustomSliderCell upfront")
         XCTAssertEqual(slider.minValue, 0)
         XCTAssertEqual(slider.maxValue, 100)
 
-        let icon = DynamicSliderIcon.symbolImage(named: "speaker.wave.2")
-        slider.setKnobImage(icon)
-        XCTAssertTrue(slider.target === sink)
-        XCTAssertEqual(slider.action, #selector(Sink.changed(_:)))
+        item.updateDynamicKnob(symbolName: "speaker.wave.2")
+        XCTAssertTrue(slider.target === item)
+        XCTAssertEqual(slider.action, action)
         XCTAssertEqual(slider.maxValue, 100)
         XCTAssertEqual(slider.doubleValue, 55)
         let knobImage = (slider.cell as? CustomSliderCell)?.knobImage
@@ -51,16 +46,14 @@ final class SliderTests: XCTestCase {
         XCTAssertEqual(knobImage?.isTemplate, false, "Template knob icons are pre-tinted white for the Touch Bar")
 
         // Updating knob on a plain CustomSlider also preserves target/action/range.
-        let plain = CustomSlider()
-        plain.minValue = 0
-        plain.maxValue = 100
+        let plainItem = SliderTouchBarItem(identifier: .init("test.plain"))
+        let plain = plainItem.sliderItem
         plain.doubleValue = 42
-        plain.target = sink
-        plain.action = #selector(Sink.changed(_:))
-        plain.setKnobImage(icon)
+        plain.setKnobImage(knobImage)
         XCTAssertTrue(plain.cell is CustomSliderCell)
-        XCTAssertTrue(plain.target === sink)
-        XCTAssertEqual(plain.action, #selector(Sink.changed(_:)))
+        XCTAssertTrue(plain.target === plainItem)
+        XCTAssertEqual(plain.action, action)
+        XCTAssertTrue(plain.isContinuous)
         XCTAssertEqual(plain.maxValue, 100)
         XCTAssertEqual(plain.doubleValue, 42)
     }
@@ -106,6 +99,13 @@ final class SliderTests: XCTestCase {
             .unmute(restoreVolume: CoreAudioOutput.unmuteFallbackVolume)
         )
         XCTAssertEqual(CoreAudioOutput.nextMuteToggleAction(isMuted: false, volume: 0.5), .mute)
+    }
+
+    func testCoreAudioBluetoothTransportClassification() {
+        XCTAssertTrue(CoreAudioOutput.isBluetoothTransport(UInt32(kAudioDeviceTransportTypeBluetooth)))
+        XCTAssertTrue(CoreAudioOutput.isBluetoothTransport(UInt32(kAudioDeviceTransportTypeBluetoothLE)))
+        XCTAssertFalse(CoreAudioOutput.isBluetoothTransport(UInt32(kAudioDeviceTransportTypeBuiltIn)))
+        XCTAssertFalse(CoreAudioOutput.isBluetoothTransport(nil))
     }
 
     // Items are replaced on every preset reload. These controllers used to retain themselves through a

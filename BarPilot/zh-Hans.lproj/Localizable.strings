@@ -12,6 +12,14 @@
 "Customize Touch Bar…" = "自定触控栏…";
 "Edit Preset File…" = "编辑预设文件…";
 "Pet" = "电子宠物";
+"Accessories" = "配饰";
+"No Accessory" = "不戴配饰";
+"Heart Pin" = "爱心徽章";
+"Flight Star" = "飞行星章";
+"Heart Pin (First Pet)" = "爱心徽章（第一次摸宠物）";
+"Flight Star (First Successful Task)" = "飞行星章（第一次成功完成任务）";
+"Show Bluetooth Audio Output" = "显示蓝牙音频输出";
+"Bluetooth Audio Output" = "蓝牙音频输出";
 "Reset Pet to Idle" = "重置宠物为待机";
 "AI Profile" = "AI 配置";
 "Copy Hook" = "复制钩子";

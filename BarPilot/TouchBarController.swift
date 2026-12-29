@@ -476,9 +476,9 @@ class TouchBarController: NSObject, NSTouchBarDelegate {
         case let .cpu(refreshInterval: refreshInterval):
             barItem = CPUBarItem(identifier: identifier, refreshInterval: refreshInterval)
         case .pilotPet:
-            barItem = PilotPetTouchBarItem(identifier: identifier, onPetHaptic: {
+            barItem = PilotPetTouchBarItem(identifier: identifier, bluetoothOutputPublisher: CoreAudioOutput.bluetoothOutputPublisher()) {
                 HapticFeedback.instance.tap(type: .click)
-            })
+            }
         case let .aiAction(title: title, prompt: prompt, icon: icon):
             barItem = AIActionTouchBarItem(identifier: identifier, title: title, prompt: prompt, iconName: icon)
         case let .dock(autoResize: autoResize, filter: regexString):

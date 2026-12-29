@@ -1,18 +1,18 @@
 [
   {
     "type": "exitTouchbar",
-    "width": 32,
-    "bordered": false,
+    "width": 30,
+    "bordered": true,
     "align": "left"
   },
   {
     "type": "pilotPet",
-    "width": 104,
+    "width": 120,
     "align": "left"
   },
   {
     "type": "weather",
-    "width": 62,
+    "width": 60,
     "align": "left"
   },
   {
@@ -20,81 +20,49 @@
     "title": "翻译",
     "prompt": "将以下内容精准翻译为简体中文（若已是中文则翻译为英文），只输出译文：",
     "icon": "globe",
-    "align": "center"
+    "align": "center",
+    "width": 70
   },
   {
     "type": "aiAction",
     "title": "润色",
-    "prompt": "润色以下文本，保持原意、语气自然且更简洁清晰，只输出润色后的内容：",
+    "prompt": "将以下草稿改写为清晰、结构化的 AI 指令。只输出改写后的指令本身，绝不执行它，不加任何解释或前缀。\n规则：\n1. 保持原意和所有约束不变；不编造原文没有的事实、路径、参数或技术方案。\n2. 保留代码、路径、URL、变量名和指定文案原样；语言与原稿一致。\n3. 删除口语废话与重复，明确交付物和格式；多个诉求拆成编号列表。\n4. 原稿已经很清楚或极短时只做轻度顺句，不强行扩写；关键信息缺失时在末尾单列「待确认：」。\n草稿：",
     "icon": "wand.and.stars",
-    "align": "center"
+    "align": "center",
+    "width": 75
   },
   {
     "type": "aiAction",
-    "title": "解释代码",
-    "prompt": "用简洁易懂的中文解释以下代码的核心逻辑、输入输出及潜在风险：",
+    "title": "解释",
+    "prompt": "用简洁易懂的中文解释说明以下的内容（可能是代码/报错信息/日志等等各种信息）：",
     "icon": "chevron.left.forwardslash.chevron.right",
-    "align": "center"
+    "align": "center",
+    "width": 80
   },
   {
-    "type": "aiAction",
-    "title": "总结",
-    "prompt": "用 3 条以内要点总结以下内容，突出关键结论与行动项：",
-    "icon": "text.alignleft",
-    "align": "center"
+    "type": "keyboardBrightness",
+    "align": "right",
+    "width": 100
   },
   {
-    "type": "aiAction",
-    "title": "Commit Msg",
-    "prompt": "根据以下 git diff 或改动说明生成简洁的 Conventional Commits 提交信息（仅输出提交信息）：",
-    "icon": "arrow.triangle.branch",
-    "matchAppId": "^com\\.microsoft\\.VSCode$",
-    "align": "center"
-  },
-  {
-    "type": "aiAction",
-    "title": "解释报错",
-    "prompt": "分析以下报错信息，给出最可能的原因和可直接执行的修复步骤：",
-    "icon": "ladybug",
-    "matchAppId": "^com\\.microsoft\\.VSCode$",
-    "align": "center"
-  },
-  {
-    "type": "aiAction",
-    "title": "解释报错",
-    "prompt": "分析以下终端报错输出，给出根因说明与修复命令：",
-    "icon": "terminal",
-    "matchAppId": "^com\\.googlecode\\.iterm2$",
-    "align": "center"
-  },
-  {
-    "type": "aiAction",
-    "title": "解释报错",
-    "prompt": "分析以下终端报错输出，给出根因说明与修复命令：",
-    "icon": "terminal",
-    "matchAppId": "^com\\.apple\\.Terminal$",
-    "align": "center"
+    "type": "dock",
+    "align": "center",
+    "width": 170
   },
   {
     "type": "brightness",
-    "width": 86,
-    "align": "right"
-  },
-  {
-    "type": "mute",
-    "width": 32,
-    "bordered": false,
-    "align": "right"
+    "align": "right",
+    "width": 100
   },
   {
     "type": "volume",
-    "width": 86,
-    "align": "right"
+    "align": "right",
+    "width": 100
   },
   {
-    "type": "lockScreen",
-    "width": 32,
-    "bordered": false,
-    "align": "right"
+    "type": "screenSaver",
+    "align": "right",
+    "bordered": true,
+    "width": 40
   }
 ]

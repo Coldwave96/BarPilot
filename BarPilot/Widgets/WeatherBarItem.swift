@@ -254,6 +254,7 @@ final class WeatherBarItem: CustomButtonTouchBarItem {
                 self.hasLoadedWeather = true
                 self.title = reading.temperatureText
                 self.image = IconLibrary.symbolImage(named: reading.symbolName, pointSize: 14)
+                WeatherSkyCache.shared.record(reading.sky)
             }
         }
         if box.install(task) {

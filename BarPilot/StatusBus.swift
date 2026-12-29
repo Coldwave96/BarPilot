@@ -58,51 +58,57 @@ struct StatusBusSnapshot: Equatable {
     let label: String?
     let app: String?
     let source: String
-    let updatedAt: Date
 
     static let idle = StatusBusSnapshot(
         state: .idle,
         label: nil,
         app: nil,
-        source: defaultSource,
-        updatedAt: Date(timeIntervalSince1970: 0)
+        source: defaultSource
     )
 }
 
 /// Thread-safe in-memory state store publishing PilotPet status snapshots on the main queue.
 /// Multiple concurrent producers can isolate their lifecycle by setting `source`.
-final class StatusBusStore: ObservableObject {
+final class StatusBusStore {
     static let shared = StatusBusStore()
     static let defaultDoneTTL: TimeInterval = 4.0
     static let defaultSource = StatusBusSnapshot.defaultSource
     private static let maxActiveSources = 64
 
     private struct SourceEntry {
-        let source: String
-        let state: PilotState
-        let label: String?
-        let app: String?
-        let updatedAt: Date
+        let snapshot: StatusBusSnapshot
         let sequence: UInt64
-        var ttlWorkItem: DispatchWorkItem?
+        let ttlWorkItem: DispatchWorkItem?
+        let processExitSource: DispatchSourceProcess?
+
+        func cancelExpiration() {
+            ttlWorkItem?.cancel()
+            processExitSource?.cancel()
+        }
     }
 
-    @Published private(set) var snapshot: StatusBusSnapshot = .idle
+    private let tasks = CurrentValueSubject<[StatusBusSnapshot], Never>([])
+    private let taskSuccess = PassthroughSubject<Void, Never>()
+
+    var snapshot: StatusBusSnapshot { tasks.value.first ?? .idle }
 
     var publisher: AnyPublisher<StatusBusSnapshot, Never> {
-        $snapshot.eraseToAnyPublisher()
+        tasks.map { $0.first ?? .idle }.removeDuplicates().eraseToAnyPublisher()
+    }
+
+    var tasksPublisher: AnyPublisher<[StatusBusSnapshot], Never> {
+        tasks.eraseToAnyPublisher()
+    }
+
+    var taskSuccessPublisher: AnyPublisher<Void, Never> {
+        taskSuccess.eraseToAnyPublisher()
     }
 
     var activeSources: [String] {
-        sourcesLock.lock()
-        let copy = activeSourcesSnapshot
-        sourcesLock.unlock()
-        return copy
+        tasks.value.map(\.source).sorted()
     }
 
     private let doneTTL: TimeInterval
-    private let sourcesLock = NSLock()
-    private var activeSourcesSnapshot: [String] = []
     private var entries: [String: SourceEntry] = [:]
     private var sequenceCounter: UInt64 = 0
 
@@ -128,64 +134,70 @@ final class StatusBusStore: ObservableObject {
         source: String? = nil
     ) {
         let normalizedSource = Self.normalize(source) ?? Self.defaultSource
-        let normalizedLabel = Self.normalize(label)
-        let normalizedApp = Self.normalize(app)
 
         let applyBlock = { [weak self] in
             guard let self else { return }
 
-            if let existing = self.entries[normalizedSource] {
-                existing.ttlWorkItem?.cancel()
-            }
-
             if state == .idle {
-                self.entries.removeValue(forKey: normalizedSource)
+                guard let removed = self.entries.removeValue(forKey: normalizedSource) else { return }
+                removed.cancelExpiration()
                 self.recomputeSnapshot()
                 return
             }
 
             self.sequenceCounter &+= 1
             let expectedSequence = self.sequenceCounter
-            let now = Date()
 
-            let effectiveTTL: TimeInterval?
-            if let ttl, ttl.isFinite, ttl > 0 {
-                effectiveTTL = ttl
-            } else if state == .done {
-                effectiveTTL = self.doneTTL
-            } else {
-                effectiveTTL = nil
+            let expire = { [weak self] in
+                guard let self, self.entries[normalizedSource]?.sequence == expectedSequence else { return }
+                self.clearSource(normalizedSource)
             }
 
-            var ttlWork: DispatchWorkItem?
-            if let effectiveTTL, effectiveTTL > 0 {
-                let work = DispatchWorkItem { [weak self] in
-                    guard let self else { return }
-                    guard self.entries[normalizedSource]?.sequence == expectedSequence else { return }
-                    self.entries.removeValue(forKey: normalizedSource)
-                    self.recomputeSnapshot()
+            let processExitSource: DispatchSourceProcess?
+            if state == .working, normalizedSource.hasPrefix("zsh-"),
+               let pid = pid_t(normalizedSource.dropFirst(4)), pid > 1 {
+                let watcher = DispatchSource.makeProcessSource(identifier: pid, eventMask: .exit, queue: .main)
+                watcher.setEventHandler(handler: expire)
+                watcher.activate()
+                if kill(pid, 0) == -1, errno == ESRCH {
+                    watcher.cancel()
+                    return
                 }
-                ttlWork = work
-                DispatchQueue.main.asyncAfter(deadline: .now() + effectiveTTL, execute: work)
+                processExitSource = watcher
+            } else {
+                processExitSource = nil
             }
 
-            if self.entries[normalizedSource] == nil,
-               self.entries.count >= Self.maxActiveSources,
+            let previous = self.entries.removeValue(forKey: normalizedSource)
+            previous?.cancelExpiration()
+            if self.entries.count >= Self.maxActiveSources,
                let victim = self.entries.values.min(by: Self.isLowerPriority) {
-                victim.ttlWorkItem?.cancel()
-                self.entries.removeValue(forKey: victim.source)
+                victim.cancelExpiration()
+                self.entries.removeValue(forKey: victim.snapshot.source)
+            }
+
+            let validTTL = ttl.flatMap { $0.isFinite && $0 > 0 ? $0 : nil }
+            let lifetime = validTTL ?? (state == .done ? self.doneTTL : 0)
+            let ttlWork: DispatchWorkItem?
+            if lifetime > 0 {
+                let work = DispatchWorkItem(block: expire)
+                DispatchQueue.main.asyncAfter(deadline: .now() + lifetime, execute: work)
+                ttlWork = work
+            } else {
+                ttlWork = nil
             }
 
             self.entries[normalizedSource] = SourceEntry(
-                source: normalizedSource,
-                state: state,
-                label: normalizedLabel,
-                app: normalizedApp,
-                updatedAt: now,
+                snapshot: StatusBusSnapshot(state: state, label: Self.normalize(label), app: Self.normalize(app), source: normalizedSource),
                 sequence: expectedSequence,
-                ttlWorkItem: ttlWork
+                ttlWorkItem: ttlWork,
+                processExitSource: processExitSource
             )
 
+            if state == .done, normalizedSource != "preview",
+               previous?.snapshot.state == .working || previous?.snapshot.state == .waiting {
+                self.taskSuccess.send()
+            }
             self.recomputeSnapshot()
         }
 
@@ -197,7 +209,7 @@ final class StatusBusStore: ObservableObject {
     }
 
     func clearSource(_ source: String) {
-        update(state: .idle, label: nil, app: nil, ttl: nil, source: source)
+        update(state: .idle, source: source)
     }
 
     /// Clears all active sources and resets the displayed status immediately to idle.
@@ -205,19 +217,10 @@ final class StatusBusStore: ObservableObject {
         let clearBlock = { [weak self] in
             guard let self else { return }
             for entry in self.entries.values {
-                entry.ttlWorkItem?.cancel()
+                entry.cancelExpiration()
             }
             self.entries.removeAll()
-            self.syncActiveSourcesSnapshot()
-            if self.snapshot.state != .idle || self.snapshot.label != nil || self.snapshot.app != nil || self.snapshot.source != Self.defaultSource {
-                self.snapshot = StatusBusSnapshot(
-                    state: .idle,
-                    label: nil,
-                    app: nil,
-                    source: Self.defaultSource,
-                    updatedAt: Date()
-                )
-            }
+            self.recomputeSnapshot()
         }
 
         if Thread.isMainThread {
@@ -228,45 +231,15 @@ final class StatusBusStore: ObservableObject {
     }
 
     private static func isLowerPriority(_ lhs: SourceEntry, _ rhs: SourceEntry) -> Bool {
-        if lhs.state.priority != rhs.state.priority {
-            return lhs.state.priority < rhs.state.priority
+        if lhs.snapshot.state != rhs.snapshot.state {
+            return lhs.snapshot.state.priority < rhs.snapshot.state.priority
         }
         return lhs.sequence < rhs.sequence
     }
 
-    private func syncActiveSourcesSnapshot() {
-        let sorted = entries.keys.sorted()
-        sourcesLock.lock()
-        activeSourcesSnapshot = sorted
-        sourcesLock.unlock()
-    }
-
     private func recomputeSnapshot() {
-        syncActiveSourcesSnapshot()
-        let winner = entries.values.max(by: Self.isLowerPriority)
-
-        if let winner {
-            if snapshot.state != winner.state
-                || snapshot.label != winner.label
-                || snapshot.app != winner.app
-                || snapshot.source != winner.source {
-                snapshot = StatusBusSnapshot(
-                    state: winner.state,
-                    label: winner.label,
-                    app: winner.app,
-                    source: winner.source,
-                    updatedAt: winner.updatedAt
-                )
-            }
-        } else if snapshot.state != .idle || snapshot.label != nil || snapshot.app != nil || snapshot.source != Self.defaultSource {
-            snapshot = StatusBusSnapshot(
-                state: .idle,
-                label: nil,
-                app: nil,
-                source: Self.defaultSource,
-                updatedAt: Date()
-            )
-        }
+        let nextTasks = entries.values.sorted { Self.isLowerPriority($1, $0) }.map(\.snapshot)
+        if nextTasks != tasks.value { tasks.send(nextTasks) }
     }
 
     private static func normalize(_ value: String?) -> String? {
@@ -278,7 +251,7 @@ final class StatusBusStore: ObservableObject {
 
     deinit {
         for entry in entries.values {
-            entry.ttlWorkItem?.cancel()
+            entry.cancelExpiration()
         }
     }
 }

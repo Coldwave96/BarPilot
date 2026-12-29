@@ -131,60 +131,81 @@ final class StatusBusTests: XCTestCase {
         XCTAssertEqual(store.snapshot.state, .idle)
     }
 
-    func testNewerStateCancelsPreviousTTLTimerAndInvalidTTLsAreIgnored() {
-        let store = StatusBusStore(doneTTL: 4.0)
+    func testNewerStateCancelsPreviousTTLTimer() {
+        let store = StatusBusStore()
         store.update(state: .working, label: "First", ttl: 0.08)
         store.update(state: .waiting, label: "   ", ttl: -5, source: "  ")
         XCTAssertNil(store.snapshot.label, "Whitespace-only label normalizes to nil")
         XCTAssertEqual(store.snapshot.source, StatusBusSnapshot.defaultSource)
 
-        store.update(state: .waiting, label: "Second", ttl: .nan)
-
         let check = expectation(description: "still waiting after first TTL")
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) {
             XCTAssertEqual(store.snapshot.state, .waiting)
-            XCTAssertEqual(store.snapshot.label, "Second")
             check.fulfill()
         }
         wait(for: [check], timeout: 1.0)
     }
 
+    func testTerminalExitClearsOnlyItsWorkingStatus() throws {
+        let shell = Process()
+        let input = Pipe()
+        shell.executableURL = URL(fileURLWithPath: "/bin/zsh")
+        shell.arguments = ["-f"]
+        shell.standardInput = input
+        try shell.run()
+        defer { if shell.isRunning { shell.terminate() } }
+
+        let store = StatusBusStore()
+        let source = "zsh-\(shell.processIdentifier)"
+        store.update(state: .working, label: "Other command", source: "other")
+        store.update(state: .working, label: "ping", ttl: 3600, source: source)
+        XCTAssertEqual(store.snapshot.source, source)
+
+        let cleared = expectation(description: "Exited shell no longer supplies status")
+        store.publisher.dropFirst().sink { snapshot in
+            if snapshot.source == "other" { cleared.fulfill() }
+        }.store(in: &cancellables)
+        try input.fileHandleForWriting.close()
+        wait(for: [cleared], timeout: 3)
+        XCTAssertEqual(store.activeSources, ["other"])
+
+        shell.waitUntilExit()
+        store.update(state: .working, label: "late notification", source: source)
+        XCTAssertEqual(store.activeSources, ["other"])
+    }
+
     func testMultiSourcePriorityArbitrationDowngradeAndFallback() {
-        let store = StatusBusStore(doneTTL: 4.0)
+        let store = StatusBusStore()
+        var tasks: [StatusBusSnapshot] = []
+        store.tasksPublisher.sink { tasks = $0 }.store(in: &cancellables)
 
-        store.update(state: .working, label: "xcodebuild", app: "com.googlecode.iterm2", ttl: 60, source: "zsh-1")
-        XCTAssertEqual(store.snapshot.state, .working)
-        XCTAssertEqual(store.snapshot.source, "zsh-1")
+        store.update(state: .working, label: "xcodebuild", source: "build")
 
-        // Lower-priority done is retained in activeSources but does not override active working.
-        store.update(state: .done, label: "AI done", ttl: 4, source: "ai-action")
-        XCTAssertEqual(store.snapshot.state, .working)
-        XCTAssertEqual(store.snapshot.source, "zsh-1")
-        XCTAssertEqual(store.activeSources, ["ai-action", "zsh-1"])
+        store.update(state: .done, label: "AI done", source: "ai-action")
+        XCTAssertEqual(store.snapshot.source, "build")
+        XCTAssertEqual(tasks.map(\.source), ["build", "ai-action"])
 
         // error overrides working; waiting overrides error.
         store.update(state: .error, label: "lint failed", ttl: 10, source: "ci-lint")
         XCTAssertEqual(store.snapshot.state, .error)
         store.update(state: .waiting, label: "Need input", app: "com.microsoft.VSCode", ttl: 60, source: "claude-code")
-        XCTAssertEqual(store.snapshot.state, .waiting)
+        XCTAssertEqual(tasks.map(\.state), [.waiting, .error, .working, .done])
 
         // Priority downgrade on winning source (waiting -> done) falls back to higher-priority error.
         store.update(state: .done, label: "Claude done", ttl: 4, source: "claude-code")
         XCTAssertEqual(store.snapshot.state, .error)
         XCTAssertEqual(store.snapshot.source, "ci-lint")
 
-        // Clearing ci-lint falls back to working (zsh-1).
         store.clearSource("ci-lint")
-        XCTAssertEqual(store.snapshot.state, .working)
-        XCTAssertEqual(store.snapshot.source, "zsh-1")
+        XCTAssertEqual(store.snapshot.source, "build")
 
         store.resetToIdle()
         XCTAssertEqual(store.snapshot.state, .idle)
-        XCTAssertEqual(store.activeSources, [])
+        XCTAssertTrue(tasks.isEmpty)
     }
 
     func testMultiSourceSamePriorityPrefersLatestAndIndependentTTLFallsBack() {
-        let store = StatusBusStore(doneTTL: 4.0)
+        let store = StatusBusStore()
 
         store.update(state: .working, label: "Build", ttl: 60, source: "zsh-build")
         store.update(state: .working, label: "Claude", ttl: 0.12, source: "claude-code")

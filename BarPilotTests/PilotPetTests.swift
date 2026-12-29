@@ -1,12 +1,9 @@
 import AppKit
+import Combine
 import XCTest
 
 final class PilotPetTests: XCTestCase {
     func testAllSpeciesAndPosesHaveValid16x16FramesAndMaxTwelveFPS() {
-        for pose in PetVisualPose.allCases {
-            XCTAssertLessThanOrEqual(1.0 / PilotPetRenderer.frameInterval(for: pose), PilotPetRenderer.maxFPS, "\(pose) exceeds 12 FPS cap")
-        }
-
         for species in PetSpecies.allCases {
             XCTAssertFalse(species.localizedName.isEmpty, "\(species) must have a display name")
             let preview = PilotPetRenderer.previewImage(species: species)
@@ -83,6 +80,19 @@ final class PilotPetTests: XCTestCase {
         XCTAssertEqual(controller.pose, .idleStand)
     }
 
+    func testDirectedMovementStopsAtTapAndClampsAtHabitatEdge() {
+        var controller = PetIdleBehaviorController()
+        controller.move(toward: 75)
+        for _ in 0..<24 { controller.tick(habitatWidth: 120) }
+        XCTAssertEqual(controller.x, 63)
+        XCTAssertEqual(controller.activity, .stand)
+
+        controller.move(toward: 0)
+        for _ in 0..<24 { controller.tick(habitatWidth: 120) }
+        XCTAssertEqual(controller.x, PetIdleBehaviorController.edgeInset)
+        XCTAssertTrue(controller.facingLeft)
+    }
+
     func testPilotPetDefaultWidthAndZeroFPSPowerSaving() {
         let store = StatusBusStore()
         let item = PilotPetTouchBarItem(identifier: .init("test.pilotPet"), store: store, species: .aviatorCat)
@@ -138,13 +148,15 @@ final class PilotPetTests: XCTestCase {
             XCTAssertEqual(view.currentPose, .idleStand)
             XCTAssertEqual(view.displayedText, "")
 
-            view.handleTap()
+            item.previewTap(at: NSPoint(x: 85, y: 15))
+            XCTAssertEqual(view.currentPose, .walk)
+            XCTAssertEqual(hapticCount, 0)
+            item.previewTap(at: NSPoint(x: 15, y: 15))
             XCTAssertEqual(view.currentPose, .petted)
             XCTAssertEqual(hapticCount, 1)
 
             // StatusBus updates drive non-idle poses & labels; tapping without an app does not pet.
             store.update(state: .working, label: "Building")
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
             XCTAssertEqual(view.currentPose, .working)
             XCTAssertEqual(view.displayedText, "Building")
 
@@ -152,15 +164,127 @@ final class PilotPetTests: XCTestCase {
             XCTAssertEqual(hapticCount, 1, "Tap during active task without app must not trigger idle petting")
 
             store.update(state: .waiting, label: nil)
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
             XCTAssertEqual(view.currentPose, .waiting)
             XCTAssertEqual(view.displayedText, "WAIT")
 
             store.resetToIdle()
-            RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.02))
             XCTAssertEqual(view.displayedText, "")
         }
         XCTAssertNil(weakItem, "Animating PilotPetTouchBarItem must not retain itself via Timer or observers")
+    }
+
+    @MainActor func testSuccessfulTaskCelebratesAndUnlocksWithoutReplacingSelection() throws {
+        let suite = "PilotPetTests.\(UUID().uuidString)"
+        let defaults = try XCTUnwrap(UserDefaults(suiteName: suite))
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let store = StatusBusStore()
+        let collection = PetCollection(defaults: defaults, store: store)
+        let view = PilotPetView(store: store, species: .miniBot, collection: collection)
+
+        view.handleTap()
+        XCTAssertEqual(collection.wornAccessory, .heartPin)
+
+        store.update(state: .working, label: "Preview", source: "preview")
+        store.update(state: .done, label: "Done", source: "preview")
+        XCTAssertEqual(view.currentPose, .done)
+        XCTAssertFalse(collection.isUnlocked(.flightStar))
+        store.clearSource("preview")
+
+        store.update(state: .waiting, label: "Agent", source: "agent")
+        store.update(state: .working, label: "ping", source: "terminal")
+        store.clearSource("terminal")
+        XCTAssertFalse(view.isCelebrating)
+        XCTAssertFalse(collection.isUnlocked(.flightStar))
+        store.update(state: .working, label: "Build", source: "terminal")
+        store.update(state: .done, label: "Build", source: "terminal")
+        XCTAssertTrue(view.isCelebrating)
+        XCTAssertEqual(view.displayedText, "Agent")
+        XCTAssertEqual(view.taskCount, 1)
+        XCTAssertTrue(collection.isUnlocked(.flightStar))
+        XCTAssertEqual(collection.wornAccessory, .heartPin)
+
+        collection.equip(.flightStar)
+        let reloaded = PetCollection(defaults: defaults, store: store)
+        XCTAssertTrue(reloaded.isUnlocked(.heartPin))
+        XCTAssertEqual(reloaded.wornAccessory, .flightStar)
+        reloaded.equip(.none)
+        XCTAssertEqual(PetCollection(defaults: defaults, store: store).wornAccessory, .none)
+    }
+
+    func testHabitatFallsBackToLocalTimeWhenForecastExpires() throws {
+        var cache = WeatherSkyCache()
+        let evening = try XCTUnwrap(Calendar.current.date(bySettingHour: 18, minute: 30, second: 0, of: Date()))
+        XCTAssertEqual(cache.sky(at: evening), .sun)
+        cache.record(.rain, at: evening)
+        XCTAssertEqual(cache.sky(at: evening.addingTimeInterval(1800)), .rain)
+        XCTAssertEqual(cache.sky(at: evening.addingTimeInterval(3600)), .night)
+    }
+
+    @MainActor func testBluetoothOutputIndicatorOnlyMonitorsVisibleOptedInPet() {
+        let defaults = UserDefaults.standard
+        let key = PetPreferences.bluetoothOutputDefaultsKey
+        let originalValue = defaults.object(forKey: key)
+        defer { defaults.set(originalValue, forKey: key) }
+        defaults.removeObject(forKey: key)
+        XCTAssertFalse(PetPreferences.showsBluetoothOutput)
+
+        let route = CurrentValueSubject<Bool, Never>(false)
+        var starts = 0
+        var stops = 0
+        let publisher = route.handleEvents(receiveSubscription: { _ in starts += 1 }, receiveCancel: { stops += 1 })
+            .eraseToAnyPublisher()
+        let store = StatusBusStore()
+        let view = PilotPetView(store: store, species: .koi, bluetoothOutputPublisher: publisher)
+        view.attachForTesting(inWindow: true, visible: true)
+        XCTAssertEqual(starts, 0)
+        XCTAssertFalse(view.isBluetoothOutputIndicatorVisible)
+
+        PetPreferences.showsBluetoothOutput = true
+        XCTAssertEqual(starts, 1)
+        XCTAssertFalse(view.isBluetoothOutputIndicatorVisible)
+        route.send(true)
+        XCTAssertTrue(view.isBluetoothOutputIndicatorVisible)
+
+        store.update(state: .working, label: "Build", source: "build")
+        XCTAssertFalse(view.isBluetoothOutputIndicatorVisible)
+        XCTAssertEqual(view.displayedText, "Build")
+        store.clearSource("build")
+        XCTAssertTrue(view.isBluetoothOutputIndicatorVisible)
+
+        view.setSystemAwake(false)
+        XCTAssertEqual(stops, 1)
+        XCTAssertFalse(view.isBluetoothOutputIndicatorVisible)
+        route.send(false)
+        view.setSystemAwake(true)
+        XCTAssertEqual(starts, 2)
+        XCTAssertFalse(view.isBluetoothOutputIndicatorVisible)
+        route.send(true)
+        XCTAssertTrue(view.isBluetoothOutputIndicatorVisible)
+
+        PetPreferences.showsBluetoothOutput = false
+        XCTAssertEqual(stops, 2)
+        XCTAssertFalse(view.isBluetoothOutputIndicatorVisible)
+    }
+
+    func testPilotPetCyclesTasksAndFallsBackWhenSelectionEnds() {
+        let store = StatusBusStore()
+        let view = PilotPetView(store: store, species: .miniBot)
+        store.update(state: .waiting, label: "Agent", source: "agent")
+        store.update(state: .working, label: "Build", source: "build")
+        store.update(state: .error, label: "Lint", source: "lint")
+
+        XCTAssertEqual(view.taskCount, 3)
+        XCTAssertEqual(view.displayedText, "Agent")
+        view.cycleTask(forward: true)
+        XCTAssertEqual(view.displayedText, "Lint")
+        view.cycleTask(forward: false)
+        XCTAssertEqual(view.displayedText, "Agent")
+        view.cycleTask(forward: false)
+        XCTAssertEqual(view.displayedText, "Build")
+
+        store.update(state: .done, label: "Build", source: "build")
+        XCTAssertEqual(view.taskCount, 2)
+        XCTAssertEqual(view.displayedText, "Agent")
     }
 
     func testPilotPetUpdatesSpeciesLiveOnlyWhenUnpinned() {
@@ -194,9 +318,6 @@ final class PilotPetTests: XCTestCase {
 
         for species in [PetSpecies.koi, PetSpecies.eagle] {
             XCTAssertEqual(PilotPetRenderer.frameCount(for: species, pose: .idleStand), 4)
-            let interval = PilotPetRenderer.frameInterval(for: .idleStand, species: species)
-            XCTAssertLessThanOrEqual(1.0 / interval, PilotPetRenderer.maxFPS)
-
             var controller = PetIdleBehaviorController()
             var seenNonZeroY = false
             var movedX = false

@@ -6,8 +6,62 @@
 //
 
 import AppKit
+import Combine
 import CoreGraphics
 import Foundation
+
+extension WeatherSky {
+    func draw(in context: CGContext, bounds: CGRect, species: PetSpecies, phase: Int) {
+        context.saveGState()
+        context.addPath(CGPath(roundedRect: bounds, cornerWidth: 6, cornerHeight: 6, transform: nil))
+        context.clip()
+        context.setShouldAntialias(false)
+        let sky: (CGFloat, CGFloat, CGFloat)
+        switch self {
+        case .sun: sky = (0.55, 0.42, 0.20)
+        case .clouds: sky = (0.30, 0.46, 0.53)
+        case .rain: sky = (0.22, 0.41, 0.53)
+        case .snow: sky = (0.38, 0.57, 0.66)
+        case .night: sky = (0.18, 0.20, 0.43)
+        }
+        context.setFillColor(red: sky.0, green: sky.1, blue: sky.2, alpha: 0.28)
+        context.fill(bounds)
+
+        let skyX = max(4, floor(bounds.width) - 14)
+        let skyY = floor(bounds.height) - 10
+        switch self {
+        case .sun:
+            context.setFillColor(red: 1, green: 0.77, blue: 0.32, alpha: 0.70)
+            context.fill([CGRect(x: skyX + 2, y: skyY, width: 3, height: 7),
+                          CGRect(x: skyX, y: skyY + 2, width: 7, height: 3)])
+        case .clouds, .rain:
+            context.setFillColor(red: 0.69, green: 0.84, blue: 0.91, alpha: 0.54)
+            context.fill([CGRect(x: skyX - 3, y: skyY, width: 12, height: 2),
+                          CGRect(x: skyX, y: skyY + 2, width: 6, height: 2)])
+        case .snow, .night:
+            break
+        }
+
+        if self == .rain || self == .snow || self == .night {
+            context.setFillColor(red: 0.68, green: 0.86, blue: 1, alpha: 0.55)
+            let fall = self == .night ? 0 : phase % 6
+            let drop = self == .rain
+            for (index, offset) in stride(from: 6, to: Int(bounds.width) - 2, by: 13).enumerated() {
+                let height = (index * 5 + 18 - fall * 2) % 19 + 6
+                context.fill(CGRect(x: offset, y: height, width: drop ? 1 : 2, height: drop ? 4 : 2))
+            }
+        }
+
+        if species == .koi || species == .penguin {
+            context.setFillColor(red: 0.40, green: 0.78, blue: 0.89, alpha: 0.43)
+            let offset = species == .koi ? phase % 5 : 0
+            for position in stride(from: 4 + offset, to: Int(bounds.width), by: 16) {
+                context.fill(CGRect(x: position, y: 3, width: 9, height: 1))
+            }
+        }
+        context.restoreGState()
+    }
+}
 
 enum PetLocomotion: Equatable {
     case ground
@@ -45,9 +99,94 @@ enum PetSpecies: String, Codable, CaseIterable, Identifiable {
     }
 }
 
+enum PetAccessory: String, CaseIterable {
+    case none, heartPin, flightStar
+
+    func menuTitle(isUnlocked: Bool) -> String {
+        switch self {
+        case .none: return L10n.tr("No Accessory")
+        case .heartPin: return isUnlocked ? L10n.tr("Heart Pin") : L10n.tr("Heart Pin (First Pet)")
+        case .flightStar: return isUnlocked ? L10n.tr("Flight Star") : L10n.tr("Flight Star (First Successful Task)")
+        }
+    }
+
+    func draw(in context: CGContext, beside sprite: CGRect, facingLeft: Bool) {
+        let rows: [String]
+        switch self {
+        case .none: return
+        case .heartPin:
+            rows = [".#.#.", "#####", "#####", ".###.", "..#.."]
+            context.setFillColor(red: 1, green: 0.44, blue: 0.56, alpha: 1)
+        case .flightStar:
+            rows = ["..#..", "..#..", "#####", "..#..", "..#.."]
+            context.setFillColor(red: 1, green: 0.79, blue: 0.32, alpha: 1)
+        }
+        let startX = facingLeft ? sprite.minX - 1 : sprite.maxX - 4
+        let topY = sprite.maxY - 4
+        for (row, pixels) in rows.enumerated() {
+            for (column, pixel) in pixels.enumerated() where pixel == "#" {
+                context.fill(CGRect(x: startX + CGFloat(column), y: topY - CGFloat(row), width: 1, height: 1))
+            }
+        }
+    }
+}
+
+@MainActor final class PetCollection {
+    static let shared = PetCollection(defaults: .standard, store: .shared)
+    private static let unlockedKey = "com.coldwave96.BarPilot.pet.unlockedAccessories"
+    private static let wornKey = "com.coldwave96.BarPilot.pet.wornAccessory"
+
+    private let defaults: UserDefaults
+    private var unlocked: Set<PetAccessory>
+    private var taskObservation: AnyCancellable?
+    @Published private(set) var wornAccessory: PetAccessory = .none
+
+    init(defaults: UserDefaults, store: StatusBusStore) {
+        self.defaults = defaults
+        unlocked = Set((defaults.stringArray(forKey: Self.unlockedKey) ?? []).compactMap(PetAccessory.init(rawValue:)))
+        if let raw = defaults.string(forKey: Self.wornKey), let accessory = PetAccessory(rawValue: raw), isUnlocked(accessory) {
+            wornAccessory = accessory
+        }
+        if !isUnlocked(.flightStar) {
+            taskObservation = store.taskSuccessPublisher.first().sink { [weak self] in
+                self?.unlock(.flightStar)
+            }
+        }
+    }
+
+    func isUnlocked(_ accessory: PetAccessory) -> Bool {
+        accessory == .none || unlocked.contains(accessory)
+    }
+
+    func unlock(_ accessory: PetAccessory) {
+        guard !isUnlocked(accessory) else { return }
+        let first = unlocked.isEmpty
+        unlocked.insert(accessory)
+        defaults.set(unlocked.map(\.rawValue).sorted(), forKey: Self.unlockedKey)
+        if first { equip(accessory) }
+    }
+
+    func equip(_ accessory: PetAccessory) {
+        guard isUnlocked(accessory), wornAccessory != accessory else { return }
+        defaults.set(accessory.rawValue, forKey: Self.wornKey)
+        wornAccessory = accessory
+    }
+}
+
 enum PetPreferences {
     static let speciesDefaultsKey = "com.coldwave96.BarPilot.pet.species"
     static let speciesDidChange = Notification.Name("com.coldwave96.BarPilot.petSpeciesDidChange")
+    static let bluetoothOutputDefaultsKey = "com.coldwave96.BarPilot.pet.showsBluetoothOutput"
+    static let bluetoothOutputDidChange = Notification.Name("com.coldwave96.BarPilot.petBluetoothOutputDidChange")
+
+    @MainActor static var showsBluetoothOutput: Bool {
+        get { UserDefaults.standard.bool(forKey: bluetoothOutputDefaultsKey) }
+        set {
+            guard newValue != showsBluetoothOutput else { return }
+            UserDefaults.standard.set(newValue, forKey: bluetoothOutputDefaultsKey)
+            NotificationCenter.default.post(name: bluetoothOutputDidChange, object: nil)
+        }
+    }
 
     static var species: PetSpecies {
         get {
@@ -209,12 +348,7 @@ enum PilotPetRenderer {
                 overlay(shiftUp(kit.stand, rows: 1), with: waitingOverlay1),
             ]
         case .done:
-            return [
-                overlay(kit.happy, with: starOverlay0),
-                overlay(shiftUp(kit.happy, rows: 1), with: starOverlay1),
-                overlay(kit.happy, with: starOverlay2),
-                overlay(shiftDown(kit.happy, rows: 1), with: starOverlay1),
-            ]
+            return celebrationFrames(for: species, kit: kit)
         case .error:
             return [
                 overlay(kit.blink, with: errorOverlay0),
@@ -222,6 +356,43 @@ enum PilotPetRenderer {
                 overlay(kit.blink, with: errorOverlay2),
             ]
         }
+    }
+
+    private static func celebrationFrames(for species: PetSpecies, kit: SpeciesKit) -> [[String]] {
+        switch species {
+        case .aviatorCat:
+            let gogglesUp = liftGoggles(kit.happy)
+            return [kit.stand, overlay(gogglesUp, with: starOverlay0),
+                    overlay(gogglesUp, with: starOverlay2), kit.happy]
+        case .shiba:
+            return [kit.walkA, shiftUp(kit.happy, rows: 2),
+                    overlay(shiftUp(kit.walkB, rows: 1), with: starOverlay1), kit.stand]
+        case .penguin:
+            return [kit.walkA, kit.walkB.map { String($0.reversed()) },
+                    overlay(kit.happy, with: starOverlay2), kit.stand]
+        case .miniBot:
+            let check = [".............+..", "............+...", "..........++....", "...........+...."]
+            return [kit.workA, overlay(kit.happy, with: check), overlay(kit.workB, with: check), kit.happy]
+        case .koi:
+            let ripples = Array(repeating: emptyRow, count: 14) + ["....cc....cc....", "......cccc......"]
+            return [overlay(kit.walkA, with: ripples), overlay(shiftUp(kit.happy, rows: 3), with: ripples),
+                    shiftUp(kit.walkB, rows: 2), overlay(kit.stand, with: ripples)]
+        case .eagle:
+            return [kit.walkA, shiftUp(kit.walkB, rows: 2),
+                    overlay(shiftUp(kit.happy, rows: 2), with: starOverlay0), kit.stand]
+        }
+    }
+
+    private static func liftGoggles(_ sprite: [String]) -> [String] {
+        let original = sprite.map(Array.init)
+        var raised = original
+        for row in original.indices.dropFirst() {
+            for column in original[row].indices where original[row][column] == "g" || original[row][column] == "l" {
+                raised[row][column] = "H"
+                raised[row - 1][column] = original[row][column]
+            }
+        }
+        return raised.map { String($0) }
     }
 
     private struct ImageCacheKey: Hashable {
@@ -343,6 +514,7 @@ enum PilotPetRenderer {
     // MARK: - Palette & Rasterization
 
     private static let palette: [Character: UInt32] = [
+        "+": 0x56E39FFF,
         ".": 0x00000000, // transparent
         "k": 0x1F1814FF, // dark outline / eye
         "w": 0xFFFFFFFF, // white glint / highlight
