@@ -26,20 +26,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Check icon catalog
-        run: python3 -I assets/icons/build-assets.py --check
-
-      - name: Run unit tests
-        run: >
-          xcodebuild test
-          -project BarPilot.xcodeproj
-          -scheme BarPilot
-          -configuration Debug
-          -destination "platform=macOS"
-          CODE_SIGN_IDENTITY=""
-          DEVELOPMENT_TEAM=""
-          -quiet
-
       - name: Resolve release version
         id: meta
         env:
@@ -69,6 +55,20 @@ jobs:
 
           echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
           echo "version=${VERSION}" >> "$GITHUB_OUTPUT"
+
+      - name: Check icon catalog
+        run: python3 -I assets/icons/build-assets.py --check
+
+      - name: Run unit tests
+        run: >
+          xcodebuild test
+          -project BarPilot.xcodeproj
+          -scheme BarPilot
+          -configuration Debug
+          -destination "platform=macOS"
+          CODE_SIGN_IDENTITY=""
+          DEVELOPMENT_TEAM=""
+          -quiet
 
       - name: Build Release Universal Binary (arm64 + x86_64)
         run: >
